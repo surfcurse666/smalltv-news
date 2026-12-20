@@ -167,7 +167,6 @@ class SmallTVClient:
                     json={"name": gif_name},
                     timeout=config.HTTP_TIMEOUT,
                 )
-                time.sleep(0.25)
 
                 up = self.session.post(
                     f"{self.base_url}/api/v1/gif",
@@ -178,7 +177,6 @@ class SmallTVClient:
                 up.raise_for_status()
                 logger.info("Загружен %s (%.1f КБ) [Open Firmware]", gif_name, len(data) / 1024)
 
-                time.sleep(0.25)
                 play = self.session.post(
                     f"{self.base_url}/api/v1/gif/play",
                     headers=headers,

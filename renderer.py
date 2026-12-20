@@ -1520,8 +1520,8 @@ def render_weather_gif(data, ui_lang: str = "ru") -> bytes:
         frame = _alpha_layer(base, draw_anim).convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
         frames.append(frame)
 
-    for colors in (128, 96, 64, 48):
+    for colors in (64, 48):
         raw = _encode_gif(frames, durations, colors=colors, dither=Image.Dither.NONE)
-        if len(raw) <= config.MAX_GIF_BYTES:
+        if len(raw) <= 65000:
             return raw
     return _encode_gif(frames[::2], [260] * 4, colors=48, dither=Image.Dither.NONE)
