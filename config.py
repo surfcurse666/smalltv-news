@@ -5,10 +5,16 @@ DEVICE_URL = "http://192.168.0.126"
 
 # Имена файлов на устройстве (перезаписываются по одному имени)
 DEVICE_NEWS_FILENAME = "news.gif"
+DEVICE_WEATHER_FILENAME = "weather.gif"
 DEVICE_CHART_FILENAME = "moex.jpg"
 DEVICE_BOARD_FILENAME = "board.jpg"
 DEVICE_PET_FILENAME = "pet.gif"
 DEVICE_ALERT_FILENAME = "alert.jpg"
+
+# Тип прошивки: "open" (GeekMagic-Open-Firmware, RGB565 без износа флеша) или "stock" (Ultra-V9.0.54)
+DEFAULT_FIRMWARE_TYPE = "open"
+DEFAULT_API_TOKEN = "your_secure_token_here"
+DEFAULT_WEATHER_CITY = "Новосибирск"
 
 # Номер темы/режима "Photo Album" на стоковой прошивке Ultra-V9.0.54
 SEND_THEME_BEFORE_IMG = True

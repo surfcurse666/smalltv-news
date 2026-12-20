@@ -24,9 +24,11 @@ from renderer import (
     render_moex_jpg,
     render_news_gif,
     render_pet_gif,
+    render_weather_gif,
 )
 from settings_store import SettingsStore
 from smalltv import SmallTVClient
+from weather import fetch_weather, mock_weather
 from web_ui import start_web_server
 
 OUTPUT_DIR = app_dir() / "output"
@@ -62,7 +64,11 @@ def _in_night_hours(hour: int, start_h: int, end_h: int) -> bool:
 class AppController:
     def __init__(self, client: SmallTVClient | None = None) -> None:
         self.settings = SettingsStore()
-        self.client = client or SmallTVClient(str(self.settings.get("device_url", config.DEVICE_URL)))
+        self.client = client or SmallTVClient(
+            base_url=str(self.settings.get("device_url", config.DEVICE_URL)),
+            firmware_type=str(self.settings.get("firmware_type", config.DEFAULT_FIRMWARE_TYPE)),
+            api_token=str(self.settings.get("api_token", config.DEFAULT_API_TOKEN)),
+        )
         self.pet = MarketPet(default_name=str(self.settings.get("pet_name", config.PET_NAME)))
         self._queue: queue.Queue[tuple[str, dict]] = queue.Queue()
         self._wakeup = threading.Event()
@@ -81,6 +87,7 @@ class AppController:
         self._last_chart_sig: tuple | None = None
         self._last_board_sig: tuple | None = None
         self._last_pet_sig: tuple | None = None
+        self._last_weather_sig: tuple | None = None
         self._last_pushed_brt: int | None = None
         self._next_news_at: float = time.monotonic()
         self._next_carousel_at: float = time.monotonic()
@@ -114,14 +121,31 @@ class AppController:
         prev_ticker = self.settings.get("ticker")
         prev_mode = self.settings.get("mode")
         prev_url = self.settings.get("device_url")
+        prev_fw = self.settings.get("firmware_type")
+        prev_tok = self.settings.get("api_token")
+        prev_city = self.settings.get("weather_city")
         updated = self.settings.update(patch)
 
-        if updated.get("device_url") != prev_url:
-            self.client.set_base_url(str(updated["device_url"]))
+        if (
+            updated.get("device_url") != prev_url
+            or updated.get("firmware_type") != prev_fw
+            or updated.get("api_token") != prev_tok
+        ):
+            self.client.configure(
+                base_url=str(updated["device_url"]),
+                firmware_type=str(updated.get("firmware_type", config.DEFAULT_FIRMWARE_TYPE)),
+                api_token=str(updated.get("api_token", config.DEFAULT_API_TOKEN)),
+            )
             self._last_chart_sig = None
             self._last_board_sig = None
             self._last_pet_sig = None
+            self._last_weather_sig = None
             self._status_checked_at = 0.0
+
+        if updated.get("weather_city") != prev_city:
+            self._last_weather_sig = None
+            if updated.get("mode") == "weather":
+                self._queue.put(("show_weather", {"force": True}))
 
         if updated.get("ticker") != prev_ticker:
             self._last_chart_sig = None
@@ -135,9 +159,12 @@ class AppController:
         if patch.get("ui_lang"):
             self._last_chart_sig = None
             self._last_pet_sig = None
+            self._last_weather_sig = None
             cur_mode = updated.get("mode")
             if cur_mode == "pet":
                 self._queue.put(("show_pet", {"force": True}))
+            elif cur_mode == "weather":
+                self._queue.put(("show_weather", {"force": True}))
             elif cur_mode in ("news_moex", "carousel"):
                 self._queue.put(("show_chart", {}))
 
@@ -159,8 +186,10 @@ class AppController:
         s = self.settings.get_all()
         ui_lang = str(s.get("ui_lang", "ru"))
         ticker_title = str(s.get("ticker_title", s.get("ticker", "IMOEX")))
+        city = str(s.get("weather_city", config.DEFAULT_WEATHER_CITY))
         key_map = {
             "show_news": "act_news",
+            "show_weather": "act_weather",
             "show_chart": "act_chart",
             "show_board": "act_board",
             "show_pet": "act_pet",
@@ -169,7 +198,7 @@ class AppController:
             return tr(ui_lang, "act_unknown")
         self._queue.put((action, {}))
         self._wakeup.set()
-        return tr(ui_lang, key_map[action]).format(ticker=ticker_title)
+        return tr(ui_lang, key_map[action]).format(ticker=ticker_title, city=city)
 
     def enqueue_alert(self, title: str, body: str, color: str) -> str:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
@@ -419,6 +448,38 @@ class AppController:
             return ok
         return self.client.show_image(config.DEVICE_PET_FILENAME)
 
+    def show_weather(self, force_upload: bool = False) -> bool:
+        s = self.settings.get_all()
+        city = str(s.get("weather_city", config.DEFAULT_WEATHER_CITY)).strip() or config.DEFAULT_WEATHER_CITY
+        ui_lang = str(s.get("ui_lang", "ru"))
+        data = fetch_weather(city, ui_lang=ui_lang)
+        if not data:
+            logger.warning("Погода для «%s» не получена", city)
+            return False
+        sig = (
+            data.city,
+            round(data.temp_c, 1),
+            data.weather_code,
+            data.is_day,
+            data.aqi,
+            tuple(data.next_hours_prob[:4]),
+            ui_lang,
+        )
+        gif_bytes = render_weather_gif(data, ui_lang=ui_lang)
+        self._set_preview(
+            gif_bytes,
+            "image/gif",
+            f"{tr(ui_lang, 'lbl_weather')} • {data.city}",
+            f"{data.temp_c:+.0f}°C • {data.condition_text} • {len(gif_bytes) / 1024:.1f} KB",
+        )
+        if force_upload or sig != self._last_weather_sig:
+            ok = self.client.push_bytes(gif_bytes, config.DEVICE_WEATHER_FILENAME, "image/gif")
+            if ok:
+                self._last_weather_sig = sig
+            self._online = ok
+            return ok
+        return self.client.show_image(config.DEVICE_WEATHER_FILENAME)
+
     def show_alert(self, title: str, body: str, color: str = "blue", hold_sec: int = 30) -> bool:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
         jpg_bytes = render_alert_jpg(title, body, color, ui_lang=ui_lang)
@@ -472,6 +533,9 @@ class AppController:
             if cmd == "show_news":
                 self.show_news()
                 self._hold_override_until = time.monotonic() + int(self.settings.get("news_display_sec", 25))
+            elif cmd == "show_weather":
+                self.show_weather(force_upload=bool(args.get("force", True)))
+                self._hold_override_until = time.monotonic() + 60
             elif cmd == "show_chart":
                 self.show_chart(force_upload=True, check_alert=False)
                 self._hold_override_until = time.monotonic() + 60
@@ -505,7 +569,7 @@ class AppController:
         self._next_news_at = time.monotonic()
         self._next_carousel_at = time.monotonic()
 
-        carousel_steps = ("news", "chart", "board", "pet")
+        carousel_steps = ("news", "weather", "chart", "board", "pet")
 
         while not self._stop_event.is_set():
             self._wakeup.clear()
@@ -550,6 +614,9 @@ class AppController:
                             hold_sec = int(self.settings.get("news_display_sec", 25))
                             ok = self.show_news()
                             self._next_carousel_at = time.monotonic() + (hold_sec if ok else 3)
+                        elif step == "weather":
+                            self.show_weather(force_upload=False)
+                            self._next_carousel_at = time.monotonic() + step_sec
                         elif step == "chart":
                             self.show_chart(force_upload=False)
                             self._next_carousel_at = time.monotonic() + step_sec
@@ -559,6 +626,11 @@ class AppController:
                         elif step == "pet":
                             self.show_pet(force_upload=False)
                             self._next_carousel_at = time.monotonic() + step_sec
+
+                elif mode == "weather":
+                    if now - last_refresh >= max(refresh_every, 300):
+                        self.show_weather(force_upload=False)
+                        last_refresh = time.monotonic()
 
                 elif mode == "board":
                     if now - last_refresh >= refresh_every:
@@ -609,6 +681,11 @@ def run_preview(use_mock: bool = False) -> None:
     )
     (OUTPUT_DIR / "preview_pet.gif").write_bytes(pet_bytes)
     logger.info("Сохранён preview_pet.gif (%.1f КБ) — настроение: %s", len(pet_bytes) / 1024, snap["mood_label"])
+
+    w_data = mock_weather("ru") if use_mock else (fetch_weather(config.DEFAULT_WEATHER_CITY, "ru") or mock_weather("ru"))
+    w_bytes = render_weather_gif(w_data, ui_lang="ru")
+    (OUTPUT_DIR / "preview_weather.gif").write_bytes(w_bytes)
+    logger.info("Сохранён preview_weather.gif (%.1f КБ) — %s %+.0f°C", len(w_bytes) / 1024, w_data.city, w_data.temp_c)
 
 
 def main() -> int:

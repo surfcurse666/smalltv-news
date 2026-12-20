@@ -15,7 +15,10 @@ SETTINGS_FILE = app_dir() / "settings.json"
 
 DEFAULTS: dict[str, Any] = {
     "device_url": config.DEVICE_URL,
-    "mode": config.DEFAULT_MODE,                  # news_moex | carousel | board | pet | pause
+    "firmware_type": config.DEFAULT_FIRMWARE_TYPE,  # open | stock
+    "api_token": config.DEFAULT_API_TOKEN,
+    "weather_city": config.DEFAULT_WEATHER_CITY,
+    "mode": config.DEFAULT_MODE,                    # news_moex | carousel | weather | board | pet | pause
     "ticker": config.MOEX_TICKER,
     "ticker_title": config.MOEX_DISPLAY_TITLE,
     "ticker_type": config.MOEX_ASSET_TYPE,
@@ -44,7 +47,7 @@ DEFAULTS: dict[str, Any] = {
     "autostart": False,
 }
 
-VALID_MODES = {"news_moex", "carousel", "board", "pet", "pause"}
+VALID_MODES = {"news_moex", "carousel", "weather", "board", "pet", "pause"}
 
 
 class SettingsStore:
@@ -93,6 +96,19 @@ class SettingsStore:
                     url = "http://" + url
                 if url:
                     self._data["device_url"] = url
+
+            if "firmware_type" in patch and patch["firmware_type"] in ("open", "stock"):
+                self._data["firmware_type"] = patch["firmware_type"]
+
+            if "api_token" in patch and isinstance(patch["api_token"], str):
+                tok = patch["api_token"].strip()[:128]
+                if tok:
+                    self._data["api_token"] = tok
+
+            if "weather_city" in patch and isinstance(patch["weather_city"], str):
+                city = patch["weather_city"].strip()[:64]
+                if city:
+                    self._data["weather_city"] = city
 
             if "mode" in patch and patch["mode"] in VALID_MODES:
                 self._data["mode"] = patch["mode"]

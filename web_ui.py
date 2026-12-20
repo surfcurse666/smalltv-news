@@ -107,7 +107,7 @@ HTML_PAGE = r"""<!doctype html>
   button.green { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
   button.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fde68a; }
   button.pink { background: rgba(244,114,182,0.16); border-color: rgba(244,114,182,0.45); color: #fbcfe8; }
-  .modes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   @media (max-width: 720px) { .modes { grid-template-columns: 1fr 1fr; } }
   .perks { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
   .perk {
@@ -183,9 +183,10 @@ HTML_PAGE = r"""<!doctype html>
         <div class="preview-meta" id="previewMeta">Обновляется автоматически</div>
         <div class="btn-grid">
           <button class="primary" data-i18n="btnNewsNow" onclick="trigger('show_news')">Новость сейчас</button>
+          <button class="primary" data-i18n="btnWeatherNow" onclick="trigger('show_weather')">Погода и радар</button>
           <button class="primary" data-i18n="btnChartNow" onclick="trigger('show_chart')">График сейчас</button>
           <button data-i18n="btnBoardNow" onclick="trigger('show_board')">Сводка 2×2</button>
-          <button data-i18n="btnPetNow" onclick="trigger('show_pet')">Показать питомца</button>
+          <button style="grid-column: 1 / -1" data-i18n="btnPetNow" onclick="trigger('show_pet')">Показать питомца</button>
         </div>
       </section>
 
@@ -213,6 +214,7 @@ HTML_PAGE = r"""<!doctype html>
         <div class="modes">
           <button data-mode="news_moex" data-i18n="modeNewsChart" onclick="setMode('news_moex')">Новости + Биржа</button>
           <button data-mode="carousel" data-i18n="modeCarousel" onclick="setMode('carousel')">Карусель</button>
+          <button data-mode="weather" data-i18n="modeWeather" onclick="setMode('weather')">Погода + Радар</button>
           <button data-mode="board" data-i18n="modeBoard" onclick="setMode('board')">Сводка 2×2</button>
           <button data-mode="pet" data-i18n="modePet" onclick="setMode('pet')">Тамагочи</button>
           <button data-mode="pause" data-i18n="modePause" onclick="setMode('pause')">Пауза</button>
@@ -324,8 +326,23 @@ HTML_PAGE = r"""<!doctype html>
             <input type="number" id="alertThr" min="0.2" max="20" step="0.1" value="1.5">
           </div>
           <div>
+            <label for="weatherCity" data-i18n="lblWeatherCity">Город для погоды и радара</label>
+            <input id="weatherCity" placeholder="Новосибирск / Moscow / Tokyo">
+          </div>
+          <div>
             <label for="deviceUrl" data-i18n="lblDeviceUrl">IP устройства SmallTV</label>
             <input id="deviceUrl" placeholder="http://192.168.0.126">
+          </div>
+          <div>
+            <label for="firmwareType" data-i18n="lblFirmwareType">Прошивка кубика</label>
+            <select id="firmwareType">
+              <option value="open">GeekMagic Open Firmware (RGB565 + API)</option>
+              <option value="stock">Stock Ultra-V9.0.54</option>
+            </select>
+          </div>
+          <div>
+            <label for="apiToken" data-i18n="lblApiToken">API-токен (Open Firmware)</label>
+            <input id="apiToken" placeholder="your_secure_token_here">
           </div>
           <div>
             <label for="newsInc" data-i18n="lblNewsInc">Фильтр новостей (показывать)</label>
@@ -385,11 +402,11 @@ const I18N = {
     brandTitle: 'SmallTV-Ultra • Пульт управления',
     devicePrefix: 'Устройство',
     online: 'SmallTV онлайн', offline: 'Нет связи', freeSpace: 'Свободно',
-    cardScreen: 'Экран кубика', btnNewsNow: 'Новость сейчас', btnChartNow: 'График сейчас',
+    cardScreen: 'Экран кубика', btnNewsNow: 'Новость сейчас', btnWeatherNow: 'Погода и радар', btnChartNow: 'График сейчас',
     btnBoardNow: 'Сводка 2×2', btnPetNow: 'Показать питомца',
     cardBrightness: 'Яркость и система', btnApplyBrt: 'Применить яркость', lblNightMode: 'Ночной режим (00:00–08:00)',
     lblAutostart: 'Автозапуск с Windows (в трей)',
-    cardMode: 'Режим работы', modeNewsChart: 'Новости + Биржа', modeCarousel: 'Карусель', modeBoard: 'Сводка 2×2', modePet: 'Тамагочи', modePause: 'Пауза',
+    cardMode: 'Режим работы', modeNewsChart: 'Новости + Биржа', modeCarousel: 'Карусель', modeWeather: 'Погода + Радар', modeBoard: 'Сводка 2×2', modePet: 'Тамагочи', modePause: 'Пауза',
     statHunger: 'Сытость', statHappy: 'Настроение', statEnergy: 'Энергия', statXp: 'Опыт (XP)',
     perkGlasses: 'LV 2 • Очки', perkChain: 'LV 3 • Цепь', perkCrown: 'LV 5 • Корона',
     btnFeed: 'Покормить', btnPlay: 'Поиграть', btnPet: 'Погладить', btnSleep: 'Спать', btnWake: 'Разбудить',
@@ -398,7 +415,8 @@ const I18N = {
     cardMarkets: 'Новости и мировые биржи', lblTicker: 'Биржа и тикер для графика', lblBoard: 'Регион «Сводки 2×2»',
     lblNewsLang: 'Язык новостей', lblNewsInt: 'Интервал новостей (мин)', lblNewsDur: 'Показ новости (сек)',
     lblCarouselStep: 'Шаг карусели (мин)', lblNightBrt: 'Ночная яркость (%)',
-    lblAlertThr: 'Порог алерта (%/ч)', lblDeviceUrl: 'IP устройства SmallTV',
+    lblAlertThr: 'Порог алерта (%/ч)', lblWeatherCity: 'Город для погоды и радара', lblDeviceUrl: 'IP устройства SmallTV',
+    lblFirmwareType: 'Прошивка кубика', lblApiToken: 'API-токен (Open Firmware)',
     lblNewsInc: 'Фильтр новостей (показывать)', lblNewsExc: 'Исключить слова',
     lblAlertEnabled: 'Срочные биржевые алерты при резком движении', btnSave: 'Сохранить настройки',
     cardAlert: 'Отправить сообщение на экран', lblAlertTitle: 'Заголовок', lblAlertColor: 'Акцент',
@@ -411,11 +429,11 @@ const I18N = {
     brandTitle: 'SmallTV-Ultra • Control Panel',
     devicePrefix: 'Device',
     online: 'SmallTV Online', offline: 'Offline', freeSpace: 'Free',
-    cardScreen: 'Cube Screen', btnNewsNow: 'News Now', btnChartNow: 'Chart Now',
+    cardScreen: 'Cube Screen', btnNewsNow: 'News Now', btnWeatherNow: 'Weather & Radar', btnChartNow: 'Chart Now',
     btnBoardNow: '2×2 Board', btnPetNow: 'Show Pet',
     cardBrightness: 'Brightness & System', btnApplyBrt: 'Apply Brightness', lblNightMode: 'Night mode (00:00–08:00)',
     lblAutostart: 'Start with Windows (minimized to tray)',
-    cardMode: 'Display Mode', modeNewsChart: 'News + Chart', modeCarousel: 'Carousel', modeBoard: '2×2 Board', modePet: 'Tamagotchi', modePause: 'Pause',
+    cardMode: 'Display Mode', modeNewsChart: 'News + Chart', modeCarousel: 'Carousel', modeWeather: 'Weather + Radar', modeBoard: '2×2 Board', modePet: 'Tamagotchi', modePause: 'Pause',
     statHunger: 'Hunger', statHappy: 'Mood', statEnergy: 'Energy', statXp: 'XP',
     perkGlasses: 'LV 2 • Shades', perkChain: 'LV 3 • Gold Chain', perkCrown: 'LV 5 • Crown',
     btnFeed: 'Feed', btnPlay: 'Play', btnPet: 'Pet', btnSleep: 'Sleep', btnWake: 'Wake Up',
@@ -424,7 +442,8 @@ const I18N = {
     cardMarkets: 'News & Global Markets', lblTicker: 'Exchange & Ticker', lblBoard: '2×2 Board Region',
     lblNewsLang: 'News Language', lblNewsInt: 'News Interval (min)', lblNewsDur: 'News Hold (sec)',
     lblCarouselStep: 'Carousel Step (min)', lblNightBrt: 'Night Brightness (%)',
-    lblAlertThr: 'Alert Threshold (%/h)', lblDeviceUrl: 'SmallTV Device URL',
+    lblAlertThr: 'Alert Threshold (%/h)', lblWeatherCity: 'Weather & Radar City', lblDeviceUrl: 'SmallTV Device URL',
+    lblFirmwareType: 'Cube Firmware', lblApiToken: 'API Token (Open Firmware)',
     lblNewsInc: 'News Filter (include)', lblNewsExc: 'Exclude Keywords',
     lblAlertEnabled: 'Urgent alerts on sharp market moves', btnSave: 'Save Settings',
     cardAlert: 'Send Custom Alert', lblAlertTitle: 'Title', lblAlertColor: 'Accent',
@@ -437,11 +456,11 @@ const I18N = {
     brandTitle: 'SmallTV-Ultra • 控制台',
     devicePrefix: '设备',
     online: '设备在线', offline: '连接断开', freeSpace: '可用空间',
-    cardScreen: '屏幕实时预览', btnNewsNow: '立即看新闻', btnChartNow: '立即看行情',
+    cardScreen: '屏幕实时预览', btnNewsNow: '立即看新闻', btnWeatherNow: '实时天气雷达', btnChartNow: '立即看行情',
     btnBoardNow: '2×2 市场看板', btnPetNow: '显示电子宠物',
     cardBrightness: '亮度与系统', btnApplyBrt: '应用亮度', lblNightMode: '夜间自动调暗 (00:00–08:00)',
     lblAutostart: '随 Windows 开机自启（最小化到托盘）',
-    cardMode: '运行模式', modeNewsChart: '新闻 + 行情', modeCarousel: '智能轮播', modeBoard: '2×2 看板', modePet: '牛熊宠物', modePause: '暂停',
+    cardMode: '运行模式', modeNewsChart: '新闻 + 行情', modeCarousel: '智能轮播', modeWeather: '天气雷达', modeBoard: '2×2 看板', modePet: '牛熊宠物', modePause: '暂停',
     statHunger: '饱食度', statHappy: '心情', statEnergy: '精力', statXp: '经验 (XP)',
     perkGlasses: 'LV 2 • 墨镜', perkChain: 'LV 3 • 金链', perkCrown: 'LV 5 • 皇冠',
     btnFeed: '喂食', btnPlay: '玩耍', btnPet: '抚摸', btnSleep: '睡觉', btnWake: '叫醒',
@@ -450,7 +469,8 @@ const I18N = {
     cardMarkets: '财经新闻与全球股市', lblTicker: '交易所与标的', lblBoard: '2×2 看板市场',
     lblNewsLang: '新闻语言', lblNewsInt: '新闻间隔 (分钟)', lblNewsDur: '新闻停留 (秒)',
     lblCarouselStep: '轮播切换 (分钟)', lblNightBrt: '夜间亮度 (%)',
-    lblAlertThr: '异动预警阈值 (%/时)', lblDeviceUrl: 'SmallTV 设备地址',
+    lblAlertThr: '异动预警阈值 (%/时)', lblWeatherCity: '天气雷达城市', lblDeviceUrl: 'SmallTV 设备地址',
+    lblFirmwareType: '设备固件类型', lblApiToken: 'API 令牌 (Open Firmware)',
     lblNewsInc: '关键词筛选（仅看）', lblNewsExc: '屏蔽关键词',
     lblAlertEnabled: '开启行情急涨急跌预警弹窗', btnSave: '保存设置',
     cardAlert: '发送自定义消息到屏幕', lblAlertTitle: '标题', lblAlertColor: '强调色',
@@ -548,6 +568,9 @@ async function toggleAutostart() {
 async function saveSettings() {
   const payload = {
     device_url: document.getElementById('deviceUrl').value.trim(),
+    firmware_type: document.getElementById('firmwareType').value,
+    api_token: document.getElementById('apiToken').value.trim(),
+    weather_city: document.getElementById('weatherCity').value.trim(),
     ticker: document.getElementById('tickerSel').value,
     board_preset: document.getElementById('boardPreset').value,
     news_lang: document.getElementById('newsLang').value,
@@ -607,6 +630,9 @@ async function refresh() {
       document.getElementById('alertThr').value = s.settings.alert_threshold_pct ?? 1.5;
       document.getElementById('alertEnabled').checked = s.settings.alert_enabled !== false;
       document.getElementById('deviceUrl').value = s.settings.device_url || s.device_url;
+      document.getElementById('firmwareType').value = s.settings.firmware_type || 'open';
+      document.getElementById('apiToken').value = s.settings.api_token || '';
+      document.getElementById('weatherCity').value = s.settings.weather_city || '';
       document.getElementById('newsInc').value = s.settings.news_include || '';
       document.getElementById('newsExc').value = s.settings.news_exclude || '';
       document.getElementById('nightMode').checked = !!s.settings.night_mode;

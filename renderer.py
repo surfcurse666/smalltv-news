@@ -1321,3 +1321,207 @@ def render_pet_gif(
         if len(data) <= config.MAX_GIF_BYTES:
             return data
     return _encode_gif(frames[::2], [base_ms * 2] * 3, colors=48, dither=Image.Dither.NONE)
+
+
+def image_bytes_to_rgb565(image_bytes: bytes) -> bytes:
+    """Конвертирует JPEG/PNG в чистый 240x240 RGB565 (big-endian, 115200 байт) для прямой отправки в ОЗУ кубика."""
+    with Image.open(io.BytesIO(image_bytes)) as im:
+        rgb = im.convert("RGB")
+        if rgb.size != (SIZE, SIZE):
+            rgb = ImageOps.fit(rgb, (SIZE, SIZE), method=Image.Resampling.LANCZOS)
+        raw = rgb.tobytes()
+    out = bytearray(SIZE * SIZE * 2)
+    j = 0
+    for i in range(0, len(raw), 3):
+        v = ((raw[i] & 0xF8) << 8) | ((raw[i + 1] & 0xFC) << 3) | (raw[i + 2] >> 3)
+        out[j] = v >> 8
+        out[j + 1] = v & 0xFF
+        j += 2
+    return bytes(out)
+
+
+def render_weather_gif(data, ui_lang: str = "ru") -> bytes:
+    """Анимированная 240×240 погода + живой радар осадков на 6 часов (2× рендер, без шума)."""
+    scale = 2
+    w, h = SIZE * scale, SIZE * scale
+    cat = getattr(data, "category", "partly_cloudy")
+    is_day = bool(getattr(data, "is_day", True))
+
+    sky_palettes = {
+        "clear": ((22, 108, 198), (12, 34, 68)) if is_day else ((10, 18, 46), (6, 10, 22)),
+        "partly_cloudy": ((28, 84, 152), (12, 26, 52)) if is_day else ((14, 22, 48), (8, 12, 24)),
+        "cloudy": ((42, 56, 78), (14, 20, 34)),
+        "fog": ((54, 68, 86), (18, 24, 38)),
+        "rain": ((18, 42, 78), (8, 14, 28)),
+        "storm": ((28, 18, 58), (8, 10, 24)),
+        "snow": ((24, 48, 86), (10, 18, 36)),
+    }
+    top_c, bot_c = sky_palettes.get(cat, sky_palettes["partly_cloudy"])
+
+    base = Image.new("RGBA", (w, h), (*top_c, 255))
+    bdraw = ImageDraw.Draw(base)
+    for y in range(h):
+        t = y / (h - 1)
+        bdraw.line(
+            (0, y, w, y),
+            fill=(
+                int(top_c[0] * (1 - t) + bot_c[0] * t),
+                int(top_c[1] * (1 - t) + bot_c[1] * t),
+                int(top_c[2] * (1 - t) + bot_c[2] * t),
+                255,
+            ),
+        )
+
+    use_cjk = ui_lang == "zh" or _has_cjk(data.city) or _has_cjk(data.condition_text)
+    font_city = _load_font(14 * scale, bold=True, cjk=use_cjk)
+    font_chip = _load_font(10 * scale, bold=True, cjk=use_cjk)
+    font_temp = _load_font(42 * scale, bold=True)
+    font_cond = _load_font(13 * scale, bold=True, cjk=use_cjk)
+    font_meta = _load_font(11 * scale, bold=False, cjk=use_cjk)
+    font_small = _load_font(9 * scale, bold=True, cjk=use_cjk)
+
+    # Статический HUD: город, AQI, температура, ветер/влажность, карточка радара
+    def draw_static_hud(d: ImageDraw.ImageDraw) -> None:
+        d.text((14 * scale, 10 * scale), data.city[:16], font=font_city, fill=(248, 250, 252, 255))
+
+        # Бейдж AQI (или время обновления)
+        if data.aqi is not None:
+            aqi_col = (34, 197, 94) if data.aqi <= 40 else ((245, 158, 11) if data.aqi <= 80 else (239, 68, 68))
+            chip = f"AQI {data.aqi}"
+        else:
+            aqi_col = (56, 189, 248)
+            chip = data.updated_at
+        cw = d.textbbox((0, 0), chip, font=font_chip)[2] + 14 * scale
+        d.rounded_rectangle((w - cw - 12 * scale, 10 * scale, w - 12 * scale, 28 * scale), radius=7 * scale, fill=(*aqi_col, 48), outline=(*aqi_col, 160), width=scale)
+        d.text((w - cw - 5 * scale, 12 * scale), chip, font=font_chip, fill=(*aqi_col, 255))
+
+        # Крупная температура
+        temp_val = int(round(data.temp_c))
+        temp_str = f"{temp_val:+d}°" if temp_val > 0 else f"{temp_val}°"
+        d.text((14 * scale, 34 * scale), temp_str, font=font_temp, fill=(255, 255, 255, 255))
+
+        # Состояние погоды и ощущается/ветер/влажность
+        d.text((14 * scale, 88 * scale), data.condition_text, font=font_cond, fill=(186, 230, 253, 255))
+        feels = int(round(data.feels_like_c))
+        meta_line = f"{tr(ui_lang, 'w_feels')} {feels}°  •  {data.wind_ms:.1f} {tr(ui_lang, 'w_wind')}  •  {data.humidity}%"
+        d.text((14 * scale, 108 * scale), meta_line, font=font_meta, fill=(203, 213, 225, 235))
+
+        # Нижняя карточка: радар осадков на 6 часов
+        d.rounded_rectangle((10 * scale, 134 * scale, w - 10 * scale, h - 10 * scale), radius=12 * scale, fill=(8, 12, 22, 205), outline=(56, 189, 248, 110), width=scale)
+        d.text((34 * scale, 142 * scale), tr(ui_lang, "w_radar"), font=font_small, fill=(125, 211, 252, 255))
+
+        # 6 столбиков прогноза осадков
+        probs = (data.next_hours_prob or [0] * 6)[:6]
+        labels = (data.next_hours_labels or ["+1", "+2", "+3", "+4", "+5", "+6"])[:6]
+        bar_w = 24 * scale
+        gap = 10 * scale
+        start_x = (w - (bar_w * 6 + gap * 5)) // 2
+        y_base = 211 * scale
+        max_h = 40 * scale
+
+        for i in range(6):
+            bx = start_x + i * (bar_w + gap)
+            prob = max(0, min(100, int(probs[i])))
+            bh = max(4 * scale, int(max_h * prob / 100))
+            col = (56, 189, 248) if prob < 45 else ((59, 130, 246) if prob < 75 else (168, 85, 247))
+            # Трек столбика
+            d.rounded_rectangle((bx, y_base - max_h, bx + bar_w, y_base), radius=4 * scale, fill=(22, 32, 52, 220))
+            # Заливка вероятности
+            if prob > 0:
+                d.rounded_rectangle((bx, y_base - bh, bx + bar_w, y_base), radius=4 * scale, fill=(*col, 240))
+            # Процент сверху + час снизу
+            p_txt = f"{prob}%"
+            pw = d.textbbox((0, 0), p_txt, font=font_small)[2]
+            d.text((bx + (bar_w - pw) // 2, y_base - max_h - 12 * scale), p_txt, font=font_small, fill=(203, 213, 225, 220))
+            lw = d.textbbox((0, 0), labels[i], font=font_small)[2]
+            d.text((bx + (bar_w - lw) // 2, y_base + 3 * scale), labels[i], font=font_small, fill=(148, 163, 184, 240))
+
+    base = _alpha_layer(base, draw_static_hud)
+
+    # Анимированный слой: облака / солнце / дождь / снег / молния + вращающийся луч мини-радара!
+    frames: list[Image.Image] = []
+    n_frames = 8
+    durations = [135] * n_frames
+
+    for fidx in range(n_frames):
+        phase = fidx / n_frames
+        def draw_anim(d: ImageDraw.ImageDraw, fi=fidx, ph=phase) -> None:
+            # 1) Вращающийся мини-радар слева от заголовка «РАДАР ОСАДКОВ»
+            rcx, rcy, rr = 22 * scale, 147 * scale, 7 * scale
+            d.ellipse((rcx - rr, rcy - rr, rcx + rr, rcy + rr), fill=(12, 28, 38, 255), outline=(56, 189, 248, 220), width=scale)
+            ang = ph * math.tau
+            d.line((rcx, rcy, rcx + int(math.cos(ang) * (rr - 2)), rcy + int(math.sin(ang) * (rr - 2))), fill=(34, 197, 94, 255), width=2)
+            d.ellipse((rcx - 2, rcy - 2, rcx + 2, rcy + 2), fill=(74, 222, 128, 255))
+
+            # 2) Погодная анимация в правой верхней зоне (x: 135..230, y: 36..126)
+            ox, oy = 184 * scale, 72 * scale
+            drift = int(round(math.sin(ph * math.tau) * 6 * scale))
+
+            if cat == "clear":
+                if is_day:
+                    # Пульсирующее солнце с лучами
+                    sr = 22 * scale + int(round(math.sin(ph * math.tau) * 2 * scale))
+                    d.ellipse((ox - sr - 10, oy - sr - 10, ox + sr + 10, oy + sr + 10), fill=(250, 204, 21, 55))
+                    for k in range(8):
+                        a = k * (math.tau / 8) + ph * (math.tau / 8)
+                        x1 = ox + int(math.cos(a) * (sr + 6))
+                        y1 = oy + int(math.sin(a) * (sr + 6))
+                        x2 = ox + int(math.cos(a) * (sr + 18))
+                        y2 = oy + int(math.sin(a) * (sr + 18))
+                        d.line((x1, y1, x2, y2), fill=(253, 224, 71, 240), width=4)
+                    d.ellipse((ox - sr, oy - sr, ox + sr, oy + sr), fill=(250, 204, 21, 255))
+                else:
+                    # Луна и мерцающие звёзды
+                    d.ellipse((ox - 22 * scale, oy - 22 * scale, ox + 22 * scale, oy + 22 * scale), fill=(253, 224, 71, 255))
+                    d.ellipse((ox - 8 * scale, oy - 26 * scale, ox + 28 * scale, oy + 14 * scale), fill=(10, 18, 46, 255))
+                    for k, (sx, sy) in enumerate(((142, 48), (218, 46), (154, 100), (214, 98))):
+                        r_st = (6 if (fi + k) % 2 == 0 else 3) * scale
+                        _draw_sparkle(d, sx * scale, sy * scale, r_st, (254, 240, 138, 240))
+            else:
+                # Если переменная облачность днём — выглядывает солнце
+                if cat == "partly_cloudy" and is_day:
+                    d.ellipse((ox - 6 * scale, oy - 30 * scale, ox + 30 * scale, oy + 6 * scale), fill=(250, 204, 21, 255))
+                # Объёмное облако
+                cc = (148, 163, 184, 245) if cat in ("rain", "storm") else (226, 232, 240, 245)
+                cc_hi = (100, 116, 139, 245) if cat in ("rain", "storm") else (248, 250, 252, 245)
+                cx_cl = ox + drift
+                d.ellipse((cx_cl - 34 * scale, oy - 12 * scale, cx_cl + 6 * scale, oy + 14 * scale), fill=cc)
+                d.ellipse((cx_cl - 18 * scale, oy - 24 * scale, cx_cl + 24 * scale, oy + 10 * scale), fill=cc_hi)
+                d.ellipse((cx_cl + 4 * scale, oy - 12 * scale, cx_cl + 36 * scale, oy + 14 * scale), fill=cc)
+
+                # Дождь / Гроза
+                if cat in ("rain", "storm"):
+                    for k, rx in enumerate((154, 168, 182, 196, 210)):
+                        dy = ((fi * 14 + k * 9) % 42) * scale
+                        rx_s = rx * scale + drift // 2
+                        ry_s = oy + 14 * scale + dy
+                        d.line((rx_s, ry_s, rx_s - 5 * scale, ry_s + 12 * scale), fill=(56, 189, 248, 245), width=3)
+                    if cat == "storm" and fi in (2, 6):
+                        bolt = [
+                            (ox + 2 * scale, oy + 10 * scale),
+                            (ox - 10 * scale, oy + 28 * scale),
+                            (ox + 2 * scale, oy + 28 * scale),
+                            (ox - 6 * scale, oy + 50 * scale),
+                            (ox + 16 * scale, oy + 22 * scale),
+                            (ox + 4 * scale, oy + 22 * scale),
+                        ]
+                        d.polygon(bolt, fill=(253, 224, 71, 255))
+
+                # Снег
+                elif cat == "snow":
+                    for k, sx in enumerate((148, 164, 180, 196, 212, 172)):
+                        dy = ((fi * 10 + k * 11) % 44) * scale
+                        sway = int(math.sin(ph * math.tau + k) * 5 * scale)
+                        r_fl = (3 if k % 2 == 0 else 2) * scale
+                        fx = sx * scale + sway
+                        fy = oy + 14 * scale + dy
+                        d.ellipse((fx - r_fl, fy - r_fl, fx + r_fl, fy + r_fl), fill=(241, 245, 249, 245))
+
+        frame = _alpha_layer(base, draw_anim).convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+        frames.append(frame)
+
+    for colors in (128, 96, 64, 48):
+        raw = _encode_gif(frames, durations, colors=colors, dither=Image.Dither.NONE)
+        if len(raw) <= config.MAX_GIF_BYTES:
+            return raw
+    return _encode_gif(frames[::2], [260] * 4, colors=48, dither=Image.Dither.NONE)

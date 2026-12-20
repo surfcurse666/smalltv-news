@@ -86,6 +86,7 @@ def run_desktop(minimized: bool = False) -> int:
         pystray.MenuItem(lambda _i: tr(lang(), "tray_open"), show_window, default=True),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(lambda _i: tr(lang(), "tray_news"), lambda _ic, _it: controller.enqueue_action("show_news")),
+        pystray.MenuItem(lambda _i: tr(lang(), "tray_weather"), lambda _ic, _it: controller.enqueue_action("show_weather")),
         pystray.MenuItem(lambda _i: tr(lang(), "tray_chart"), lambda _ic, _it: controller.enqueue_action("show_chart")),
         pystray.MenuItem(lambda _i: tr(lang(), "tray_board"), lambda _ic, _it: controller.enqueue_action("show_board")),
         pystray.MenuItem(lambda _i: tr(lang(), "tray_pet"), lambda _ic, _it: controller.enqueue_action("show_pet")),
