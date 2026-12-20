@@ -523,13 +523,32 @@ async function refresh() {
     const res = await fetch('/api/status');
     const s = await res.json();
 
-    document.getElementById('subtitle').textContent = `Устройство: ${s.device_url}`;
+    if (!settingsHydrated) {
+      applyUiLang(s.settings.ui_lang || 'ru');
+      hydrateSelect(s.presets, s.settings.ticker);
+      document.getElementById('tickerSel').value = s.settings.ticker;
+      document.getElementById('boardPreset').value = s.settings.board_preset || 'moex';
+      document.getElementById('newsLang').value = s.settings.news_lang || 'ru';
+      document.getElementById('newsInt').value = s.settings.news_interval_min;
+      document.getElementById('newsDur').value = s.settings.news_display_sec;
+      document.getElementById('nightBrt').value = s.settings.night_brightness;
+      document.getElementById('nightMode').checked = !!s.settings.night_mode;
+      document.getElementById('brtRange').value = s.settings.brightness;
+      document.getElementById('brtVal').textContent = s.settings.brightness + '%';
+      document.getElementById('petChar').value = s.settings.pet_character || 'auto';
+      document.getElementById('petSpd').value = s.settings.pet_speed || 'fast';
+      settingsHydrated = true;
+    } else {
+      hydrateSelect(s.presets, s.settings.ticker);
+    }
+
+    document.getElementById('subtitle').textContent = `${t('devicePrefix')}: ${s.device_url}`;
     const dot = document.getElementById('devDot');
     dot.className = 'dot ' + (s.online ? 'ok' : 'err');
-    document.getElementById('devStatus').textContent = s.online ? 'SmallTV онлайн' : 'Нет связи';
+    document.getElementById('devStatus').textContent = s.online ? t('online') : t('offline');
 
     if (s.space && s.space.free != null) {
-      document.getElementById('spacePill').textContent = `Свободно: ${Math.round(s.space.free / 1024)} КБ`;
+      document.getElementById('spacePill').textContent = `${t('freeSpace')}: ${Math.round(s.space.free / 1024)} KB`;
     }
     if (s.imoex && s.imoex.last != null) {
       const sg = s.imoex.pct >= 0 ? '+' : '';
@@ -543,32 +562,6 @@ async function refresh() {
     });
 
     document.getElementById('nextNews').textContent = s.next_news_text || '';
-    hydrateSelect(s.presets, s.settings.ticker);
-
-    if (!settingsHydrated) {
-      applyUiLang(s.settings.ui_lang || 'ru');
-      document.getElementById('tickerSel').value = s.settings.ticker;
-      document.getElementById('boardPreset').value = s.settings.board_preset || 'moex';
-      document.getElementById('newsLang').value = s.settings.news_lang || 'ru';
-      document.getElementById('newsInt').value = s.settings.news_interval_min;
-      document.getElementById('newsDur').value = s.settings.news_display_sec;
-      document.getElementById('nightBrt').value = s.settings.night_brightness;
-      document.getElementById('nightMode').checked = !!s.settings.night_mode;
-      document.getElementById('brtRange').value = s.settings.brightness;
-      document.getElementById('brtVal').textContent = s.settings.brightness + '%';
-      document.getElementById('petChar').value = s.settings.pet_character || 'auto';
-      document.getElementById('petSpd').value = s.settings.pet_speed || 'fast';
-      settingsHydrated = true;
-    }
-
-    document.getElementById('subtitle').textContent = `${t('devicePrefix')}: ${s.device_url}`;
-    const dot = document.getElementById('devDot');
-    dot.className = 'dot ' + (s.online ? 'ok' : 'err');
-    document.getElementById('devStatus').textContent = s.online ? t('online') : t('offline');
-    if (s.space && s.space.free != null) {
-      document.getElementById('spacePill').textContent = `${t('freeSpace')}: ${Math.round(s.space.free / 1024)} KB`;
-    }
-    document.getElementById('sleepBtn').textContent = s.pet.sleeping ? t('btnWake') : t('btnSleep');
 
     const p = s.pet;
     document.getElementById('petTitle').textContent = `${p.name} • LV ${p.level}`;
@@ -581,7 +574,7 @@ async function refresh() {
     document.getElementById('bEnergy').style.width = p.energy + '%';
     document.getElementById('pXp').textContent = `${p.xp} / ${p.xp_next}`;
     document.getElementById('bXp').style.width = Math.min(100, Math.round(p.xp / Math.max(1, p.xp_next) * 100)) + '%';
-    document.getElementById('sleepBtn').textContent = p.sleeping ? 'Разбудить' : 'Спать';
+    document.getElementById('sleepBtn').textContent = p.sleeping ? t('btnWake') : t('btnSleep');
 
     document.getElementById('previewLabel').textContent = s.preview_label || '—';
     document.getElementById('previewMeta').textContent = s.preview_meta || '';
