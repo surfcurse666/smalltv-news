@@ -14,6 +14,7 @@ import time
 import webbrowser
 
 import config
+from i18n import tr, tr_mood
 from moex import fetch_market_board, fetch_moex_chart, mock_market_board, mock_moex_chart
 from news import fetch_next_news, mock_news_item
 from pet import MarketPet
@@ -106,6 +107,8 @@ class AppController:
         updated = self.settings.update(patch)
         if updated.get("ticker") != prev_ticker:
             self._last_chart_sig = None
+            self._last_pet_sig = None
+            self._imoex_info = None
         if patch.get("board_preset"):
             self._last_board_sig = None
         if patch.get("ui_lang"):
@@ -121,25 +124,31 @@ class AppController:
         return updated
 
     def enqueue_action(self, action: str) -> str:
-        labels = {
-            "show_news": "Загружаю свежую новость…",
-            "show_chart": "Обновляю график MOEX…",
-            "show_board": "Обновляю сводку 2×2…",
-            "show_pet": "Показываю МОЭКСИКА…",
+        s = self.settings.get_all()
+        ui_lang = str(s.get("ui_lang", "ru"))
+        ticker_title = str(s.get("ticker_title", s.get("ticker", "IMOEX")))
+        key_map = {
+            "show_news": "act_news",
+            "show_chart": "act_chart",
+            "show_board": "act_board",
+            "show_pet": "act_pet",
         }
-        if action not in labels:
-            return "Неизвестная команда"
+        if action not in key_map:
+            return tr(ui_lang, "act_unknown")
         self._queue.put((action, {}))
         self._wakeup.set()
-        return labels[action]
+        return tr(ui_lang, key_map[action]).format(ticker=ticker_title)
 
     def enqueue_alert(self, title: str, body: str, color: str) -> str:
+        ui_lang = str(self.settings.get("ui_lang", "ru"))
         self._queue.put(("show_alert", {"title": title, "body": body, "color": color}))
         self._wakeup.set()
-        return "Сообщение поставлено в очередь"
+        return tr(ui_lang, "act_alert")
 
     def pet_interact(self, action: str) -> dict:
+        ui_lang = str(self.settings.get("ui_lang", "ru"))
         snap = self.pet.apply_action(action)
+        snap["mood_label"] = tr_mood(snap.get("mood", "neutral"), ui_lang)
         self._last_pet_sig = None
         if self.settings.get("mode") == "pet":
             self._queue.put(("show_pet", {"force": True}))
@@ -183,9 +192,15 @@ class AppController:
                 self._last_pushed_brt = target
                 self.settings.update({"brightness": target})
 
-    def _record_imoex(self, chart) -> None:
-        if chart and chart.ticker == "IMOEX":
+    def _record_market(self, chart) -> None:
+        if not chart:
+            return
+        active_ticker = str(self.settings.get("ticker", config.MOEX_TICKER)).upper()
+        if chart.ticker.upper() == active_ticker or self._imoex_info is None:
             self._imoex_info = {
+                "ticker": chart.ticker,
+                "title": chart.title,
+                "exchange": getattr(chart, "exchange", "MOEX"),
                 "last": round(chart.last_price, 2),
                 "pct": round(chart.change_pct, 2),
                 "speed": round(getattr(chart, "speed_pct_per_hour", 0.0), 2),
@@ -193,7 +208,9 @@ class AppController:
             }
 
     def show_news(self) -> bool:
-        lang = str(self.settings.get("news_lang", config.DEFAULT_NEWS_LANG))
+        s = self.settings.get_all()
+        lang = str(s.get("news_lang", config.DEFAULT_NEWS_LANG))
+        ui_lang = str(s.get("ui_lang", "ru"))
         item = fetch_next_news(mark_seen=True, lang=lang)
         if not item:
             logger.warning("Новости [%s] не получены", lang)
@@ -203,8 +220,8 @@ class AppController:
         self._set_preview(
             gif_bytes,
             "image/gif",
-            f"Новость • {item.source}",
-            f"{len(gif_bytes) / 1024:.1f} КБ • {item.title[:48]}",
+            f"{tr(ui_lang, 'lbl_news')} • {item.source}",
+            f"{len(gif_bytes) / 1024:.1f} KB • {item.title[:48]}",
         )
         ok = self.client.push_bytes(gif_bytes, config.DEVICE_NEWS_FILENAME, "image/gif")
         self._online = ok
@@ -221,7 +238,7 @@ class AppController:
         )
         if not chart:
             return False
-        self._record_imoex(chart)
+        self._record_market(chart)
         ui_lang = str(s.get("ui_lang", "ru"))
         sig = (
             chart.ticker,
@@ -235,8 +252,8 @@ class AppController:
         self._set_preview(
             jpg_bytes,
             "image/jpeg",
-            f"График • {chart.title} ({chart.exchange})",
-            f"{chart.last_price:.2f} ({chart.change_pct:+.2f}%) • {len(jpg_bytes) / 1024:.1f} КБ",
+            f"{tr(ui_lang, 'lbl_chart')} • {chart.title} ({chart.exchange})",
+            f"{chart.last_price:.2f} ({chart.change_pct:+.2f}%) • {len(jpg_bytes) / 1024:.1f} KB",
         )
         if force_upload or sig != self._last_chart_sig:
             ok = self.client.push_bytes(jpg_bytes, config.DEVICE_CHART_FILENAME, "image/jpeg")
@@ -254,14 +271,14 @@ class AppController:
             logger.warning("Не удалось получить данные сводки 2×2 (%s)", preset)
             return False
         for it in items:
-            self._record_imoex(it)
+            self._record_market(it)
         sig = (preset,) + tuple((i.ticker, round(i.last_price, 3), round(i.change_pct, 2)) for i in items)
         jpg_bytes = render_board_jpg(items, board_title=board_title)
         self._set_preview(
             jpg_bytes,
             "image/jpeg",
             board_title,
-            f"{len(items)} тикера • {len(jpg_bytes) / 1024:.1f} КБ",
+            f"{len(items)} • {len(jpg_bytes) / 1024:.1f} KB",
         )
         if force_upload or sig != self._last_board_sig:
             ok = self.client.push_bytes(jpg_bytes, config.DEVICE_BOARD_FILENAME, "image/jpeg")
@@ -272,19 +289,28 @@ class AppController:
         return self.client.show_image(config.DEVICE_BOARD_FILENAME)
 
     def show_pet(self, force_upload: bool = False) -> bool:
-        # Подтягиваем свежий IMOEX для реакции питомца и скорости рынка
-        imoex = fetch_moex_chart("IMOEX", "IMOEX", "index")
-        if imoex:
-            self._record_imoex(imoex)
+        # Тамагочи реагирует на ВЫБРАННЫЙ в настройках индекс/тикер
+        s = self.settings.get_all()
+        active = fetch_moex_chart(
+            s["ticker"],
+            s["ticker_title"],
+            s["ticker_type"],
+            source=s.get("ticker_source"),
+            exchange=s.get("ticker_exchange"),
+        )
+        if active:
+            self._record_market(active)
         pct = self._imoex_info["pct"] if self._imoex_info else None
         price = self._imoex_info["last"] if self._imoex_info else None
         speed = self._imoex_info.get("speed") if self._imoex_info else None
-        s = self.settings.get_all()
+        ticker_title = (self._imoex_info.get("title") if self._imoex_info else None) or str(s.get("ticker_title", "IMOEX"))
         character = str(s.get("pet_character", "auto"))
         anim_speed = str(s.get("pet_speed", "fast"))
         ui_lang = str(s.get("ui_lang", "ru"))
         snap = self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME)))
+        mood_label = tr_mood(snap.get("mood", "neutral"), ui_lang)
         sig = (
+            ticker_title,
             snap["mood"],
             snap["level"],
             snap["hunger"] // 10,
@@ -304,12 +330,13 @@ class AppController:
             character=character,
             anim_speed=anim_speed,
             ui_lang=ui_lang,
+            ticker_title=ticker_title,
         )
         self._set_preview(
             gif_bytes,
             "image/gif",
-            f"{snap['name']} • LV {snap['level']}",
-            f"{snap['mood_label']} • {len(gif_bytes) / 1024:.1f} КБ",
+            f"{ticker_title} • LV {snap['level']}",
+            f"{mood_label} • {len(gif_bytes) / 1024:.1f} KB",
         )
         if force_upload or sig != self._last_pet_sig:
             ok = self.client.push_bytes(gif_bytes, config.DEVICE_PET_FILENAME, "image/gif")
@@ -322,7 +349,7 @@ class AppController:
     def show_alert(self, title: str, body: str, color: str = "blue") -> bool:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
         jpg_bytes = render_alert_jpg(title, body, color, ui_lang=ui_lang)
-        self._set_preview(jpg_bytes, "image/jpeg", "Сообщение", title[:40] or "Уведомление")
+        self._set_preview(jpg_bytes, "image/jpeg", tr(ui_lang, "lbl_alert"), title[:40] or tr(ui_lang, "lbl_alert"))
         ok = self.client.push_bytes(jpg_bytes, config.DEVICE_ALERT_FILENAME, "image/jpeg")
         self._online = ok
         if ok:
@@ -331,21 +358,25 @@ class AppController:
 
     def get_status(self) -> dict:
         s = self.settings.get_all()
+        ui_lang = str(s.get("ui_lang", "ru"))
         pct = self._imoex_info["pct"] if self._imoex_info else None
         rem = max(0, int(self._next_news_at - time.monotonic()))
         next_txt = (
-            f"Следующая новость через {rem // 60} мин {rem % 60:02d} с"
+            tr(ui_lang, "next_news").format(m=rem // 60, s=rem % 60)
             if s["mode"] == "news_moex"
-            else "Автопоказ новостей выключен в этом режиме"
+            else tr(ui_lang, "next_news_off")
         )
+        pet_snap = self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME)))
+        pet_snap["mood_label"] = tr_mood(pet_snap.get("mood", "neutral"), ui_lang)
         return {
             "device_url": self.client.base_url,
             "online": self._online,
             "space": self._space,
             "imoex": self._imoex_info,
+            "market": self._imoex_info,
             "settings": s,
             "presets": config.TICKER_PRESETS,
-            "pet": self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME))),
+            "pet": pet_snap,
             "preview_label": self._preview_label,
             "preview_meta": self._preview_meta,
             "preview_version": self._preview_version,

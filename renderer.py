@@ -1088,6 +1088,7 @@ def render_pet_gif(
     character: str = "auto",
     anim_speed: str = "fast",
     ui_lang: str = "ru",
+    ticker_title: str = "IMOEX",
 ) -> bytes:
     """Анимированный 240×240 GIF биржевого тамагочи (Бык / Медведь) с крупным %, скоростью и локализацией."""
     scale = 2
@@ -1160,16 +1161,17 @@ def render_pet_gif(
 
     bg = _alpha_layer(bg, draw_desk)
 
-    use_cjk = ui_lang == "zh"
+    use_cjk = ui_lang == "zh" or _has_cjk(ticker_title)
     font_big_pct = _load_font(26 * scale, bold=True)
     font_speed = _load_font(12 * scale, bold=True, cjk=use_cjk)
     font_meta = _load_font(10 * scale, bold=True, cjk=use_cjk)
     font_sub = _load_font(10 * scale, bold=True, cjk=use_cjk)
 
-    # Верхний HUD: КРУПНЫЙ процент роста + СКОРОСТЬ + БЫК/МЕДВЕДЬ LV
+    # Верхний HUD: КРУПНЫЙ процент роста + СКОРОСТЬ + выбранный индекс + БЫК/МЕДВЕДЬ LV
     def draw_hud(d: ImageDraw.ImageDraw) -> None:
         role_label = tr(ui_lang, "bull" if species == "bull" else "bear")
-        top_left_caption = f"IMOEX • {role_label} LV {level}"
+        short_tick = (ticker_title or "IMOEX")[:10]
+        top_left_caption = f"{short_tick} • {role_label} LV {level}"
         d.text((14 * scale, 8 * scale), top_left_caption, font=font_meta, fill=(148, 163, 184, 255))
 
         if moex_change_pct is not None:

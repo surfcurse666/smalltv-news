@@ -162,7 +162,7 @@ HTML_PAGE = r"""<!doctype html>
       </div>
       <div class="pill"><span class="dot" id="devDot"></span><span id="devStatus">Устройство…</span></div>
       <div class="pill" id="spacePill">Память: —</div>
-      <div class="pill" id="moexPill">IMOEX: —</div>
+      <div class="pill" id="moexPill">—</div>
     </div>
   </header>
 
@@ -359,7 +359,8 @@ const I18N = {
     cardAlert: 'Отправить сообщение на экран', lblAlertTitle: 'Заголовок', lblAlertColor: 'Акцент',
     colBlue: 'Синий', colGreen: 'Зелёный', colAmber: 'Янтарный', colRed: 'Красный',
     lblAlertBody: 'Текст', btnSendAlert: 'Отправить на кубик', cardLogs: 'Журнал событий',
-    savedToast: 'Настройки сохранены',
+    savedToast: 'Настройки сохранены', modeToast: 'Режим обновлён', petStyleToast: 'Стиль питомца обновлён',
+    brtOk: 'Яркость применена', brtErr: 'Не удалось изменить яркость', enterText: 'Введите текст сообщения',
   },
   en: {
     brandTitle: 'SmallTV-Ultra • Control Panel',
@@ -379,7 +380,8 @@ const I18N = {
     cardAlert: 'Send Custom Alert', lblAlertTitle: 'Title', lblAlertColor: 'Accent',
     colBlue: 'Blue', colGreen: 'Green', colAmber: 'Amber', colRed: 'Red',
     lblAlertBody: 'Message', btnSendAlert: 'Send to Cube', cardLogs: 'Event Log',
-    savedToast: 'Settings saved',
+    savedToast: 'Settings saved', modeToast: 'Mode updated', petStyleToast: 'Pet style updated',
+    brtOk: 'Brightness applied', brtErr: 'Failed to set brightness', enterText: 'Enter a message first',
   },
   zh: {
     brandTitle: 'SmallTV-Ultra • 控制台',
@@ -399,7 +401,8 @@ const I18N = {
     cardAlert: '发送自定义消息到屏幕', lblAlertTitle: '标题', lblAlertColor: '强调色',
     colBlue: '蓝色', colGreen: '绿色', colAmber: '琥珀色', colRed: '红色',
     lblAlertBody: '内容', btnSendAlert: '发送到屏幕', cardLogs: '运行日志',
-    savedToast: '设置已保存',
+    savedToast: '设置已保存', modeToast: '模式已切换', petStyleToast: '宠物设置已更新',
+    brtOk: '亮度已应用', brtErr: '设置亮度失败', enterText: '请输入消息内容',
   }
 };
 
@@ -448,19 +451,19 @@ async function postJson(url, body) {
 
 async function setMode(mode) {
   await postJson('/api/settings', {mode});
-  toast('Режим обновлён');
+  toast(t('modeToast'));
   refresh();
 }
 
 async function trigger(action) {
   const r = await postJson('/api/action', {action});
-  toast(r.message || 'Выполнено');
+  toast(r.message || 'OK');
   setTimeout(refresh, 400);
 }
 
 async function petAction(action) {
   const r = await postJson('/api/pet', {action});
-  toast(r.message || 'Готово');
+  toast(r.message || 'OK');
   setTimeout(refresh, 300);
 }
 
@@ -468,7 +471,7 @@ async function updatePetStyle() {
   const pet_character = document.getElementById('petChar').value;
   const pet_speed = document.getElementById('petSpd').value;
   await postJson('/api/settings', {pet_character, pet_speed});
-  toast('Стиль питомца обновлён');
+  toast(t('petStyleToast'));
   trigger('show_pet');
 }
 
@@ -476,7 +479,7 @@ async function applyBrightness() {
   const brightness = parseInt(document.getElementById('brtRange').value, 10);
   const night_mode = document.getElementById('nightMode').checked;
   const r = await postJson('/api/brightness', {brightness, night_mode});
-  toast(r.ok ? `Яркость ${brightness}% применена` : 'Не удалось изменить яркость');
+  toast(r.ok ? `${t('brtOk')} (${brightness}%)` : t('brtErr'));
   refresh();
 }
 
@@ -492,7 +495,7 @@ async function saveSettings() {
     day_brightness: parseInt(document.getElementById('brtRange').value, 10),
   };
   await postJson('/api/settings', payload);
-  toast('Настройки сохранены');
+  toast(t('savedToast'));
   refresh();
 }
 
@@ -500,9 +503,9 @@ async function sendAlert() {
   const title = document.getElementById('alertTitle').value.trim();
   const body = document.getElementById('alertBody').value.trim();
   const color = document.getElementById('alertColor').value;
-  if (!title && !body) { toast('Введите текст сообщения'); return; }
+  if (!title && !body) { toast(t('enterText')); return; }
   const r = await postJson('/api/alert', {title, body, color});
-  toast(r.message || 'Отправлено');
+  toast(r.message || 'OK');
   setTimeout(refresh, 400);
 }
 
@@ -550,11 +553,16 @@ async function refresh() {
     if (s.space && s.space.free != null) {
       document.getElementById('spacePill').textContent = `${t('freeSpace')}: ${Math.round(s.space.free / 1024)} KB`;
     }
-    if (s.imoex && s.imoex.last != null) {
-      const sg = s.imoex.pct >= 0 ? '+' : '';
-      const mp = document.getElementById('moexPill');
-      mp.textContent = `IMOEX: ${s.imoex.last.toFixed(1)} (${sg}${s.imoex.pct.toFixed(2)}%)`;
-      mp.style.color = s.imoex.pct >= 0 ? '#4ade80' : '#f87171';
+    const mkt = s.market || s.imoex;
+    const mp = document.getElementById('moexPill');
+    if (mkt && mkt.last != null) {
+      const sg = mkt.pct >= 0 ? '+' : '';
+      const mTitle = mkt.title || s.settings.ticker_title || s.settings.ticker;
+      mp.textContent = `${mTitle}: ${mkt.last.toFixed(1)} (${sg}${mkt.pct.toFixed(2)}%)`;
+      mp.style.color = mkt.pct >= 0 ? '#4ade80' : '#f87171';
+    } else {
+      mp.textContent = `${s.settings.ticker_title || s.settings.ticker}: —`;
+      mp.style.color = '';
     }
 
     document.querySelectorAll('[data-mode]').forEach(btn => {
