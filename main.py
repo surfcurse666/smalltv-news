@@ -114,6 +114,11 @@ class AppController:
         if patch.get("ui_lang"):
             self._last_chart_sig = None
             self._last_pet_sig = None
+            cur_mode = updated.get("mode")
+            if cur_mode == "pet":
+                self._queue.put(("show_pet", {"force": True}))
+            elif cur_mode == "news_moex":
+                self._queue.put(("show_chart", {}))
         if patch.get("pet_character") or patch.get("pet_speed"):
             self._last_pet_sig = None
         if updated.get("mode") != prev_mode:

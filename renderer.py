@@ -797,14 +797,16 @@ def _draw_pet_props_2x(
     mood: str,
     frame_idx: int,
     outline: tuple[int, int, int, int],
+    ui_lang: str = "ru",
 ) -> None:
     """Анимированный реквизит и эмоции вокруг Быка / Медведя."""
     float_y = int(round(math.sin(frame_idx / 6.0 * math.tau) * 10))
     if mood == "bullish":
         mx, my = cx + 96, by - 64 + float_y
+        coin_sym = {"en": "$", "zh": "¥"}.get(ui_lang, "₽")
         d.ellipse((mx - 20, my - 20, mx + 20, my + 20), fill=(250, 204, 21, 255), outline=(180, 120, 10, 255), width=4)
         d.ellipse((mx - 14, my - 14, mx + 14, my + 14), outline=(254, 240, 138, 255), width=2)
-        d.text((mx - 7, my - 13), "₽", font=_load_font(22, bold=True), fill=(120, 68, 0, 255))
+        d.text((mx - 7, my - 13), coin_sym, font=_load_font(22, bold=True, cjk=(ui_lang == "zh")), fill=(120, 68, 0, 255))
         _draw_sparkle(d, cx - 98, by - 58 - float_y, 12, (74, 222, 128, 255))
         _draw_sparkle(d, cx + 68, by - 98 + float_y // 2, 8, (250, 204, 21, 255))
     elif mood == "bearish":
@@ -883,6 +885,7 @@ def _draw_chibi_bull_2x(
     mood: str,
     frame_idx: int,
     accent: tuple[int, int, int],
+    ui_lang: str = "ru",
 ) -> Image.Image:
     """Чиби-БЫК трейдер (2× 480×480): золотисто-каштановый, рога, колечко в носу, галстук."""
     phase = math.sin(frame_idx / 6.0 * math.tau)
@@ -986,7 +989,7 @@ def _draw_chibi_bull_2x(
         # Золотое колечко в носу
         d.arc((cx - 12, by + 4, cx + 12, by + 26), start=330, end=210, fill=(250, 204, 21, 255), width=5)
 
-        _draw_pet_props_2x(d, cx, by, mood, frame_idx, outline)
+        _draw_pet_props_2x(d, cx, by, mood, frame_idx, outline, ui_lang=ui_lang)
 
     return _alpha_layer(base, draw_bull)
 
@@ -998,6 +1001,7 @@ def _draw_chibi_bear_2x(
     mood: str,
     frame_idx: int,
     accent: tuple[int, int, int],
+    ui_lang: str = "ru",
 ) -> Image.Image:
     """Чиби-МЕДВЕДЬ трейдер (2× 480×480): шоколадный мишка с круглыми ушками и красным галстуком."""
     phase = math.sin(frame_idx / 6.0 * math.tau)
@@ -1075,7 +1079,7 @@ def _draw_chibi_bear_2x(
             d.arc((cx - 14, by + 8, cx, by + 19), start=10, end=170, fill=outline, width=4)
             d.arc((cx, by + 8, cx + 14, by + 19), start=10, end=170, fill=outline, width=4)
 
-        _draw_pet_props_2x(d, cx, by, mood, frame_idx, outline)
+        _draw_pet_props_2x(d, cx, by, mood, frame_idx, outline, ui_lang=ui_lang)
 
     return _alpha_layer(base, draw_bear)
 
@@ -1231,7 +1235,7 @@ def render_pet_gif(
     draw_fn = _draw_chibi_bull_2x if species == "bull" else _draw_chibi_bear_2x
     frames: list[Image.Image] = []
     for fidx in range(6):
-        frame_hi = draw_fn(bg, cx=w // 2 + 12, cy=252, mood=mood, frame_idx=fidx, accent=accent)
+        frame_hi = draw_fn(bg, cx=w // 2 + 12, cy=252, mood=mood, frame_idx=fidx, accent=accent, ui_lang=ui_lang)
         frame_rgb = frame_hi.convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
         frames.append(frame_rgb)
 
