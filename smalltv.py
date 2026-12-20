@@ -17,8 +17,10 @@ class SmallTVClient:
     def __init__(self, base_url: str = config.DEVICE_URL) -> None:
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
-        # Локальный IP устройства всегда открываем напрямую, минуя прокси/VPN
+        # Локальный IP устройства всегда открываем напрямую, минуя прокси/VPN.
+        # Connection: close критично для ESP8266 — иначе keep-alive сокеты забивают веб-сервер кубика.
         self.session.trust_env = False
+        self.session.headers.update({"Connection": "close"})
         self._lock = threading.Lock()
         self._last_shown: str | None = None
 

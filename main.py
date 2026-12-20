@@ -158,7 +158,7 @@ class AppController:
 
     def _refresh_device_health(self, force: bool = False) -> None:
         now = time.monotonic()
-        if not force and now - self._status_checked_at < 30:
+        if not force and now - self._status_checked_at < 120:
             return
         self._status_checked_at = now
         space = self.client.get_free_space()
