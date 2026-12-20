@@ -1,3 +1,5 @@
+**Язык / Language / 语言:** Русский | [English](README.en.md) | [中文](README.zh.md)
+
 # SmallTV-Ultra: Мировые биржи, Новости (RU / 中文 / EN), Бык и Медведь + Веб-пульт
 
 Программа для стоковой прошивки **GeekMagic SmallTV-Ultra** (`Ultra-V9.0.54`, 240×240 IPS):

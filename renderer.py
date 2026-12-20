@@ -9,6 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 import config
+from i18n import tr, tr_mood, tr_timeframe
 from moex import MoexChartData
 from news import NewsItem
 
@@ -418,8 +419,8 @@ def _format_price(value: float, reference: float | None = None) -> str:
     return f"{value:.3f}"
 
 
-def render_moex_jpg(data: MoexChartData) -> bytes:
-    """Рисует чёткий 240x240 JPEG-график Московской биржи (с 2x сглаживанием)."""
+def render_moex_jpg(data: MoexChartData, ui_lang: str = "ru") -> bytes:
+    """Рисует чёткий 240x240 JPEG-график биржи (с 2x сглаживанием и локализацией RU/EN/ZH)."""
     scale = 2
     w, h = SIZE * scale, SIZE * scale
     img = Image.new("RGBA", (w, h), (10, 14, 22, 255))
@@ -436,17 +437,18 @@ def render_moex_jpg(data: MoexChartData) -> bytes:
         b = int(30 * (1 - t) + 17 * t)
         bg_draw.line((0, y, w, y), fill=(r, g, b, 255))
 
-    use_cjk = _has_cjk(data.title)
+    use_cjk = ui_lang == "zh" or _has_cjk(data.title)
     font_title = _load_font(15 * scale, bold=True, cjk=use_cjk)
-    font_chip = _load_font(10 * scale, bold=True)
+    font_chip = _load_font(10 * scale, bold=True, cjk=use_cjk)
     font_price = _load_font(29 * scale, bold=True)
     font_delta = _load_font(12 * scale, bold=True)
-    font_small = _load_font(10 * scale, bold=False)
+    font_small = _load_font(10 * scale, bold=False, cjk=use_cjk)
 
     # Заголовок, бейдж биржи/периода и текущая цена
     probe = ImageDraw.Draw(img)
     exch = getattr(data, "exchange", "MOEX") or "MOEX"
-    chip_text = f"{exch} • {data.timeframe_label}"
+    tf_str = tr_timeframe(data.timeframe_label, ui_lang)
+    chip_text = f"{exch} • {tf_str}"
     cw = probe.textbbox((0, 0), chip_text, font=font_chip)[2] + 16 * scale
 
     price_str = _format_price(data.last_price)
@@ -585,7 +587,7 @@ def render_moex_jpg(data: MoexChartData) -> bytes:
         min_str = f"MIN {_format_price(data.low_price)}"
         mw = d.textbbox((0, 0), min_str, font=font_small)[2]
         d.text((x1 - mw, y1 + 7 * scale), min_str, font=font_small, fill=(148, 163, 184, 215))
-        d.text((x0, y1 + 7 * scale), f"Обн. {data.updated_at}", font=font_small, fill=(100, 116, 139, 255))
+        d.text((x0, y1 + 7 * scale), f"{tr(ui_lang, 'updated')} {data.updated_at}", font=font_small, fill=(100, 116, 139, 255))
 
     img = _alpha_layer(img, draw_labels)
 
@@ -719,7 +721,7 @@ def render_board_jpg(items: list[MoexChartData], board_title: str = "MOEX СВО
     return _save_tv_jpeg(img)
 
 
-def render_alert_jpg(title: str, body: str, accent_name: str = "blue") -> bytes:
+def render_alert_jpg(title: str, body: str, accent_name: str = "blue", ui_lang: str = "ru") -> bytes:
     """Карточка произвольного сообщения / уведомления из веб-пульта."""
     palettes = {
         "blue": (56, 189, 248),
@@ -737,18 +739,21 @@ def render_alert_jpg(title: str, body: str, accent_name: str = "blue") -> bytes:
     glow = glow.filter(ImageFilter.GaussianBlur(28 * scale))
     img = Image.alpha_composite(img, glow)
 
-    font_tag = _load_font(11 * scale, bold=True)
-    font_title = _load_font(18 * scale, bold=True)
-    font_body = _load_font(14 * scale, bold=False)
+    use_cjk = ui_lang == "zh" or _has_cjk(title) or _has_cjk(body)
+    font_tag = _load_font(11 * scale, bold=True, cjk=use_cjk)
+    font_title = _load_font(18 * scale, bold=True, cjk=use_cjk)
+    font_body = _load_font(14 * scale, bold=False, cjk=use_cjk)
 
+    tag_text = tr(ui_lang, "alert_tag")
     probe = ImageDraw.Draw(img)
-    t_lines = _wrap_text(probe, title.strip() or "СООБЩЕНИЕ", font_title, 204 * scale, 3)
+    t_lines = _wrap_text(probe, title.strip() or tag_text, font_title, 204 * scale, 3)
     b_lines = _wrap_text(probe, body.strip(), font_body, 204 * scale, 5) if body.strip() else []
+    tag_w = probe.textbbox((0, 0), tag_text, font=font_tag)[2] + 18 * scale
 
     def draw_card(d: ImageDraw.ImageDraw) -> None:
         d.rounded_rectangle((10 * scale, 10 * scale, w - 10 * scale, h - 10 * scale), radius=14 * scale, fill=(14, 20, 32, 195), outline=(*accent, 145), width=2 * scale)
-        d.rounded_rectangle((20 * scale, 22 * scale, 106 * scale, 41 * scale), radius=6 * scale, fill=(*accent, 55))
-        d.text((28 * scale, 25 * scale), "СООБЩЕНИЕ", font=font_tag, fill=(*accent, 255))
+        d.rounded_rectangle((20 * scale, 22 * scale, 20 * scale + tag_w, 41 * scale), radius=6 * scale, fill=(*accent, 55))
+        d.text((29 * scale, 25 * scale), tag_text, font=font_tag, fill=(*accent, 255))
         y = 58 * scale
         for line in t_lines:
             d.text((20 * scale, y), line, font=font_title, fill=(255, 255, 255, 255))
@@ -1082,14 +1087,15 @@ def render_pet_gif(
     speed_pct_per_hour: float | None = None,
     character: str = "auto",
     anim_speed: str = "fast",
+    ui_lang: str = "ru",
 ) -> bytes:
-    """Анимированный 240×240 GIF биржевого тамагочи (Бык / Медведь) с крупным % и скоростью."""
+    """Анимированный 240×240 GIF биржевого тамагочи (Бык / Медведь) с крупным %, скоростью и локализацией."""
     scale = 2
     w, h = SIZE * scale, SIZE * scale
 
     mood = pet_snap.get("mood", "neutral")
     level = pet_snap.get("level", 1)
-    mood_label = pet_snap.get("mood_label", "")
+    mood_label = tr_mood(mood, ui_lang)
 
     # Выбираем персонажа: Авто -> Бык при росте (>= 0%), Медведь при падении (< 0%)
     if character in ("bull", "bear"):
@@ -1154,14 +1160,15 @@ def render_pet_gif(
 
     bg = _alpha_layer(bg, draw_desk)
 
+    use_cjk = ui_lang == "zh"
     font_big_pct = _load_font(26 * scale, bold=True)
-    font_speed = _load_font(12 * scale, bold=True)
-    font_meta = _load_font(10 * scale, bold=True)
-    font_sub = _load_font(10 * scale, bold=True)
+    font_speed = _load_font(12 * scale, bold=True, cjk=use_cjk)
+    font_meta = _load_font(10 * scale, bold=True, cjk=use_cjk)
+    font_sub = _load_font(10 * scale, bold=True, cjk=use_cjk)
 
-    # Верхний HUD: КРУПНЫЙ процент роста + СКОРОСТЬ (%/ч) + БЫК/МЕДВЕДЬ LV
+    # Верхний HUD: КРУПНЫЙ процент роста + СКОРОСТЬ + БЫК/МЕДВЕДЬ LV
     def draw_hud(d: ImageDraw.ImageDraw) -> None:
-        role_label = "БЫК" if species == "bull" else "МЕДВЕДЬ"
+        role_label = tr(ui_lang, "bull" if species == "bull" else "bear")
         top_left_caption = f"IMOEX • {role_label} LV {level}"
         d.text((14 * scale, 8 * scale), top_left_caption, font=font_meta, fill=(148, 163, 184, 255))
 
@@ -1172,11 +1179,10 @@ def render_pet_gif(
             pct_str = "+0.00%"
         d.text((12 * scale, 22 * scale), pct_str, font=font_big_pct, fill=(*market_color, 255))
 
-        # Плашка скорости движения рынка справа сверху
         spd = 0.0 if speed_pct_per_hour is None else speed_pct_per_hour
         spd_arrow = "▲" if spd >= 0 else "▼"
         spd_col = (34, 197, 94) if spd >= 0 else (239, 68, 68)
-        spd_text = f"{spd_arrow} {abs(spd):.2f}%/ч"
+        spd_text = f"{spd_arrow} {abs(spd):.2f}{tr(ui_lang, 'per_hour')}"
         sw = d.textbbox((0, 0), spd_text, font=font_speed)[2] + 16 * scale
         d.rounded_rectangle(
             (w - sw - 10 * scale, 26 * scale, w - 10 * scale, 49 * scale),
@@ -1186,7 +1192,7 @@ def render_pet_gif(
             width=scale,
         )
         d.text((w - sw - 2 * scale, 30 * scale), spd_text, font=font_speed, fill=(*spd_col, 255))
-        spd_cap = "СКОРОСТЬ"
+        spd_cap = tr(ui_lang, "speed")
         scw = d.textbbox((0, 0), spd_cap, font=font_meta)[2]
         d.text((w - scw - 14 * scale, 8 * scale), spd_cap, font=font_meta, fill=(148, 163, 184, 230))
 
@@ -1195,9 +1201,9 @@ def render_pet_gif(
             d.text(((w - mw) // 2, 184 * scale), mood_label, font=font_sub, fill=(*accent, 245))
 
         bars = [
-            ("СЫТ", int(pet_snap.get("hunger", 0)), (250, 204, 21)),
-            ("РАД", int(pet_snap.get("happy", 0)), (244, 114, 182)),
-            ("ЭНР", int(pet_snap.get("energy", 0)), (56, 189, 248)),
+            (tr(ui_lang, "stat_hunger"), int(pet_snap.get("hunger", 0)), (250, 204, 21)),
+            (tr(ui_lang, "stat_happy"), int(pet_snap.get("happy", 0)), (244, 114, 182)),
+            (tr(ui_lang, "stat_energy"), int(pet_snap.get("energy", 0)), (56, 189, 248)),
         ]
         bar_w = 64 * scale
         gap = 12 * scale

@@ -108,6 +108,9 @@ class AppController:
             self._last_chart_sig = None
         if patch.get("board_preset"):
             self._last_board_sig = None
+        if patch.get("ui_lang"):
+            self._last_chart_sig = None
+            self._last_pet_sig = None
         if patch.get("pet_character") or patch.get("pet_speed"):
             self._last_pet_sig = None
         if updated.get("mode") != prev_mode:
@@ -219,14 +222,16 @@ class AppController:
         if not chart:
             return False
         self._record_imoex(chart)
+        ui_lang = str(s.get("ui_lang", "ru"))
         sig = (
             chart.ticker,
             chart.timeframe_label,
             round(chart.last_price, 3),
             len(chart.points),
             chart.timestamps[-1] if chart.timestamps else "",
+            ui_lang,
         )
-        jpg_bytes = render_moex_jpg(chart)
+        jpg_bytes = render_moex_jpg(chart, ui_lang=ui_lang)
         self._set_preview(
             jpg_bytes,
             "image/jpeg",
@@ -277,6 +282,7 @@ class AppController:
         s = self.settings.get_all()
         character = str(s.get("pet_character", "auto"))
         anim_speed = str(s.get("pet_speed", "fast"))
+        ui_lang = str(s.get("ui_lang", "ru"))
         snap = self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME)))
         sig = (
             snap["mood"],
@@ -288,6 +294,7 @@ class AppController:
             round(speed, 2) if speed is not None else None,
             character,
             anim_speed,
+            ui_lang,
         )
         gif_bytes = render_pet_gif(
             snap,
@@ -296,6 +303,7 @@ class AppController:
             speed_pct_per_hour=speed,
             character=character,
             anim_speed=anim_speed,
+            ui_lang=ui_lang,
         )
         self._set_preview(
             gif_bytes,
@@ -312,7 +320,8 @@ class AppController:
         return self.client.show_image(config.DEVICE_PET_FILENAME)
 
     def show_alert(self, title: str, body: str, color: str = "blue") -> bool:
-        jpg_bytes = render_alert_jpg(title, body, color)
+        ui_lang = str(self.settings.get("ui_lang", "ru"))
+        jpg_bytes = render_alert_jpg(title, body, color, ui_lang=ui_lang)
         self._set_preview(jpg_bytes, "image/jpeg", "Сообщение", title[:40] or "Уведомление")
         ok = self.client.push_bytes(jpg_bytes, config.DEVICE_ALERT_FILENAME, "image/jpeg")
         self._online = ok

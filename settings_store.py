@@ -20,6 +20,7 @@ DEFAULTS: dict[str, Any] = {
     "ticker_exchange": config.MOEX_EXCHANGE,
     "board_preset": "moex",                       # moex | china | us | crypto | global
     "news_lang": config.DEFAULT_NEWS_LANG,        # ru | zh | en | all
+    "ui_lang": "ru",                              # ru | en | zh
     "news_interval_min": max(1, config.NEWS_INTERVAL_SEC // 60),
     "news_display_sec": config.NEWS_DISPLAY_SEC,
     "chart_refresh_sec": config.CHART_REFRESH_SEC,
@@ -105,6 +106,9 @@ class SettingsStore:
 
             if "news_lang" in patch and patch["news_lang"] in ("ru", "zh", "en", "all"):
                 self._data["news_lang"] = patch["news_lang"]
+
+            if "ui_lang" in patch and patch["ui_lang"] in ("ru", "en", "zh"):
+                self._data["ui_lang"] = patch["ui_lang"]
 
             for key, lo, hi in (
                 ("news_interval_min", 1, 180),

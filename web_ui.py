@@ -50,7 +50,10 @@ HTML_PAGE = r"""<!doctype html>
   }
   .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
   .brand p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-  .status-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .status-pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .lang-switch { display: inline-flex; background: var(--card); border: 1px solid var(--card-border); border-radius: 999px; padding: 2px; gap: 2px; }
+  .lang-switch button { padding: 4px 9px; border-radius: 999px; border: none; background: transparent; font-size: 11px; color: var(--muted); }
+  .lang-switch button.active { background: var(--accent); color: #04121f; }
   .pill {
     display: inline-flex; align-items: center; gap: 7px;
     padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
@@ -148,10 +151,15 @@ HTML_PAGE = r"""<!doctype html>
 <div class="wrap">
   <header>
     <div class="brand">
-      <h1>SmallTV-Ultra • Пульт управления</h1>
+      <h1 data-i18n="brandTitle">SmallTV-Ultra • Пульт управления</h1>
       <p id="subtitle">Загрузка статуса…</p>
     </div>
     <div class="status-pills">
+      <div class="lang-switch" id="langSwitch">
+        <button data-lang="ru" onclick="setUiLang('ru')">RU</button>
+        <button data-lang="en" onclick="setUiLang('en')">EN</button>
+        <button data-lang="zh" onclick="setUiLang('zh')">中文</button>
+      </div>
       <div class="pill"><span class="dot" id="devDot"></span><span id="devStatus">Устройство…</span></div>
       <div class="pill" id="spacePill">Память: —</div>
       <div class="pill" id="moexPill">IMOEX: —</div>
@@ -162,28 +170,28 @@ HTML_PAGE = r"""<!doctype html>
     <!-- Левая колонка: живое превью и быстрые действия -->
     <div class="col">
       <section class="card">
-        <h2><span>Экран кубика</span><span class="sub-note" id="previewLabel">—</span></h2>
+        <h2><span data-i18n="cardScreen">Экран кубика</span><span class="sub-note" id="previewLabel">—</span></h2>
         <div class="preview-frame">
-          <img id="previewImg" src="/api/preview" alt="Превью SmallTV-Ultra">
+          <img id="previewImg" src="/api/preview" alt="SmallTV-Ultra Preview">
         </div>
         <div class="preview-meta" id="previewMeta">Обновляется автоматически</div>
         <div class="btn-grid">
-          <button class="primary" onclick="trigger('show_news')">Новость сейчас</button>
-          <button class="primary" onclick="trigger('show_chart')">График сейчас</button>
-          <button onclick="trigger('show_board')">Сводка 2×2</button>
-          <button onclick="trigger('show_pet')">Показать питомца</button>
+          <button class="primary" data-i18n="btnNewsNow" onclick="trigger('show_news')">Новость сейчас</button>
+          <button class="primary" data-i18n="btnChartNow" onclick="trigger('show_chart')">График сейчас</button>
+          <button data-i18n="btnBoardNow" onclick="trigger('show_board')">Сводка 2×2</button>
+          <button data-i18n="btnPetNow" onclick="trigger('show_pet')">Показать питомца</button>
         </div>
       </section>
 
       <section class="card">
-        <h2><span>Яркость экрана</span><span id="brtVal">80%</span></h2>
+        <h2><span data-i18n="cardBrightness">Яркость экрана</span><span id="brtVal">80%</span></h2>
         <input type="range" id="brtRange" min="5" max="100" step="1" value="80" oninput="brtVal.textContent=this.value+'%'">
         <div class="btn-row" style="margin-top:10px">
-          <button class="primary" style="flex:1" onclick="applyBrightness()">Применить яркость</button>
+          <button class="primary" style="flex:1" data-i18n="btnApplyBrt" onclick="applyBrightness()">Применить яркость</button>
         </div>
         <div class="checkbox-line">
           <input type="checkbox" id="nightMode">
-          <label for="nightMode" style="margin:0;color:var(--text)">Ночной режим (00:00–08:00)</label>
+          <label for="nightMode" data-i18n="lblNightMode" style="margin:0;color:var(--text)">Ночной режим (00:00–08:00)</label>
         </div>
       </section>
     </div>
@@ -191,12 +199,12 @@ HTML_PAGE = r"""<!doctype html>
     <!-- Правая колонка: режимы, тамагочи, настройки, сообщение, логи -->
     <div class="col">
       <section class="card">
-        <h2><span>Режим работы</span><span class="sub-note" id="nextNews">—</span></h2>
+        <h2><span data-i18n="cardMode">Режим работы</span><span class="sub-note" id="nextNews">—</span></h2>
         <div class="modes">
-          <button data-mode="news_moex" onclick="setMode('news_moex')">Новости + MOEX</button>
-          <button data-mode="board" onclick="setMode('board')">Сводка 2×2</button>
-          <button data-mode="pet" onclick="setMode('pet')">Тамагочи</button>
-          <button data-mode="pause" onclick="setMode('pause')">Пауза</button>
+          <button data-mode="news_moex" data-i18n="modeNewsChart" onclick="setMode('news_moex')">Новости + MOEX</button>
+          <button data-mode="board" data-i18n="modeBoard" onclick="setMode('board')">Сводка 2×2</button>
+          <button data-mode="pet" data-i18n="modePet" onclick="setMode('pet')">Тамагочи</button>
+          <button data-mode="pause" data-i18n="modePause" onclick="setMode('pause')">Пауза</button>
         </div>
       </section>
 
@@ -208,121 +216,121 @@ HTML_PAGE = r"""<!doctype html>
         <div class="form-grid" style="margin-bottom:8px">
           <div>
             <div class="stat">
-              <div class="stat-top"><span>Сытость</span><span id="pHunger">0%</span></div>
+              <div class="stat-top"><span data-i18n="statHunger">Сытость</span><span id="pHunger">0%</span></div>
               <div class="bar"><span id="bHunger" style="background:var(--amber);width:0%"></span></div>
             </div>
             <div class="stat">
-              <div class="stat-top"><span>Настроение</span><span id="pHappy">0%</span></div>
+              <div class="stat-top"><span data-i18n="statHappy">Настроение</span><span id="pHappy">0%</span></div>
               <div class="bar"><span id="bHappy" style="background:var(--pink);width:0%"></span></div>
             </div>
           </div>
           <div>
             <div class="stat">
-              <div class="stat-top"><span>Энергия</span><span id="pEnergy">0%</span></div>
+              <div class="stat-top"><span data-i18n="statEnergy">Энергия</span><span id="pEnergy">0%</span></div>
               <div class="bar"><span id="bEnergy" style="background:var(--accent);width:0%"></span></div>
             </div>
             <div class="stat">
-              <div class="stat-top"><span>Опыт (XP)</span><span id="pXp">0 / 100</span></div>
+              <div class="stat-top"><span data-i18n="statXp">Опыт (XP)</span><span id="pXp">0 / 100</span></div>
               <div class="bar"><span id="bXp" style="background:var(--green);width:0%"></span></div>
             </div>
           </div>
         </div>
         <div class="btn-grid" style="grid-template-columns: repeat(4, 1fr)">
-          <button class="amber" onclick="petAction('feed')">Покормить</button>
-          <button class="green" onclick="petAction('play')">Поиграть</button>
-          <button class="pink" onclick="petAction('pet')">Погладить</button>
+          <button class="amber" data-i18n="btnFeed" onclick="petAction('feed')">Покормить</button>
+          <button class="green" data-i18n="btnPlay" onclick="petAction('play')">Поиграть</button>
+          <button class="pink" data-i18n="btnPet" onclick="petAction('pet')">Погладить</button>
           <button id="sleepBtn" onclick="petAction('sleep')">Спать</button>
         </div>
         <div class="form-grid" style="margin-top:10px">
           <div>
-            <label for="petChar">Персонаж</label>
+            <label for="petChar" data-i18n="lblPetChar">Персонаж</label>
             <select id="petChar" onchange="updatePetStyle()">
-              <option value="auto">Авто (Бык на + / Медведь на −)</option>
-              <option value="bull">Всегда Бык</option>
-              <option value="bear">Всегда Медведь</option>
+              <option value="auto" data-i18n="optCharAuto">Авто (Бык на + / Медведь на −)</option>
+              <option value="bull" data-i18n="optCharBull">Всегда Бык</option>
+              <option value="bear" data-i18n="optCharBear">Всегда Медведь</option>
             </select>
           </div>
           <div>
-            <label for="petSpd">Скорость анимации</label>
+            <label for="petSpd" data-i18n="lblPetSpd">Скорость анимации</label>
             <select id="petSpd" onchange="updatePetStyle()">
-              <option value="fast">Быстро</option>
-              <option value="normal">Средне</option>
-              <option value="slow">Медленно</option>
+              <option value="fast" data-i18n="optSpdFast">Быстро</option>
+              <option value="normal" data-i18n="optSpdNormal">Средне</option>
+              <option value="slow" data-i18n="optSpdSlow">Медленно</option>
             </select>
           </div>
         </div>
       </section>
 
       <section class="card">
-        <h2><span>Новости и мировые биржи</span></h2>
+        <h2><span data-i18n="cardMarkets">Новости и мировые биржи</span></h2>
         <div class="form-grid">
           <div>
-            <label for="tickerSel">Биржа и тикер для графика</label>
+            <label for="tickerSel" data-i18n="lblTicker">Биржа и тикер для графика</label>
             <select id="tickerSel"></select>
           </div>
           <div>
-            <label for="boardPreset">Регион «Сводки 2×2»</label>
+            <label for="boardPreset" data-i18n="lblBoard">Регион «Сводки 2×2»</label>
             <select id="boardPreset">
-              <option value="moex">Россия (MOEX)</option>
-              <option value="china">Китай / Гонконг (SSE / HKEX)</option>
-              <option value="us">США (S&amp;P 500, NASDAQ, NVDA, AAPL)</option>
-              <option value="crypto">Крипто (Binance 24/7)</option>
-              <option value="global">Мировая сводка (RU + US + CN + BTC)</option>
+              <option value="moex">Russia (MOEX)</option>
+              <option value="china">China / HK (SSE / HKEX)</option>
+              <option value="us">USA (S&amp;P 500, NASDAQ, NVDA, AAPL)</option>
+              <option value="crypto">Crypto (Binance 24/7)</option>
+              <option value="global">Global (RU + US + CN + BTC)</option>
             </select>
           </div>
           <div>
-            <label for="newsLang">Язык новостей</label>
+            <label for="newsLang" data-i18n="lblNewsLang">Язык новостей</label>
             <select id="newsLang">
               <option value="ru">Русский (Коммерсантъ, Ведомости, Лента)</option>
-              <option value="zh">Китайский / 中文 (新浪财经, 36氪, 华尔街见闻)</option>
-              <option value="en">Английский (CNBC, MarketWatch)</option>
-              <option value="all">Микс (RU + 中文 + EN)</option>
+              <option value="zh">中文 (新浪财经, 新浪国际, 华尔街见闻)</option>
+              <option value="en">English (CNBC, MarketWatch)</option>
+              <option value="all">Mix (RU + 中文 + EN)</option>
             </select>
           </div>
           <div>
-            <label for="newsInt">Интервал новостей (мин)</label>
+            <label for="newsInt" data-i18n="lblNewsInt">Интервал новостей (мин)</label>
             <input type="number" id="newsInt" min="1" max="180" value="15">
           </div>
           <div>
-            <label for="newsDur">Показ новости (сек)</label>
+            <label for="newsDur" data-i18n="lblNewsDur">Показ новости (сек)</label>
             <input type="number" id="newsDur" min="8" max="120" value="25">
           </div>
           <div>
-            <label for="nightBrt">Ночная яркость (%)</label>
+            <label for="nightBrt" data-i18n="lblNightBrt">Ночная яркость (%)</label>
             <input type="number" id="nightBrt" min="5" max="100" value="18">
           </div>
         </div>
         <div class="btn-row" style="margin-top:12px">
-          <button class="primary" onclick="saveSettings()">Сохранить настройки</button>
+          <button class="primary" data-i18n="btnSave" onclick="saveSettings()">Сохранить настройки</button>
         </div>
       </section>
 
       <section class="card">
-        <h2><span>Отправить сообщение на экран</span></h2>
+        <h2><span data-i18n="cardAlert">Отправить сообщение на экран</span></h2>
         <div class="form-grid">
           <div>
-            <label for="alertTitle">Заголовок</label>
-            <input id="alertTitle" placeholder="Например: Перерыв!">
+            <label for="alertTitle" data-i18n="lblAlertTitle">Заголовок</label>
+            <input id="alertTitle" placeholder="Перерыв!">
           </div>
           <div>
-            <label for="alertColor">Акцент</label>
+            <label for="alertColor" data-i18n="lblAlertColor">Акцент</label>
             <select id="alertColor">
-              <option value="blue">Синий</option>
-              <option value="green">Зелёный</option>
-              <option value="amber">Янтарный</option>
-              <option value="red">Красный</option>
+              <option value="blue" data-i18n="colBlue">Синий</option>
+              <option value="green" data-i18n="colGreen">Зелёный</option>
+              <option value="amber" data-i18n="colAmber">Янтарный</option>
+              <option value="red" data-i18n="colRed">Красный</option>
             </select>
           </div>
         </div>
-        <label for="alertBody" style="margin-top:8px">Текст</label>
-        <textarea id="alertBody" placeholder="Короткий текст уведомления…"></textarea>
+        <label for="alertBody" data-i18n="lblAlertBody" style="margin-top:8px">Текст</label>
+        <textarea id="alertBody" placeholder="..."></textarea>
         <div class="btn-row" style="margin-top:10px">
-          <button class="primary" onclick="sendAlert()">Отправить на кубик</button>
+          <button class="primary" data-i18n="btnSendAlert" onclick="sendAlert()">Отправить на кубик</button>
         </div>
       </section>
 
       <section class="card">
-        <h2><span>Журнал событий</span><span class="sub-note" id="lastUpdate">—</span></h2>
+        <h2><span data-i18n="cardLogs">Журнал событий</span><span class="sub-note" id="lastUpdate">—</span></h2>
         <div class="logs" id="logs"></div>
       </section>
     </div>
@@ -332,8 +340,94 @@ HTML_PAGE = r"""<!doctype html>
 <div class="toast" id="toast"></div>
 
 <script>
+const I18N = {
+  ru: {
+    brandTitle: 'SmallTV-Ultra • Пульт управления',
+    devicePrefix: 'Устройство',
+    online: 'SmallTV онлайн', offline: 'Нет связи', freeSpace: 'Свободно',
+    cardScreen: 'Экран кубика', btnNewsNow: 'Новость сейчас', btnChartNow: 'График сейчас',
+    btnBoardNow: 'Сводка 2×2', btnPetNow: 'Показать питомца',
+    cardBrightness: 'Яркость экрана', btnApplyBrt: 'Применить яркость', lblNightMode: 'Ночной режим (00:00–08:00)',
+    cardMode: 'Режим работы', modeNewsChart: 'Новости + Биржа', modeBoard: 'Сводка 2×2', modePet: 'Тамагочи', modePause: 'Пауза',
+    statHunger: 'Сытость', statHappy: 'Настроение', statEnergy: 'Энергия', statXp: 'Опыт (XP)',
+    btnFeed: 'Покормить', btnPlay: 'Поиграть', btnPet: 'Погладить', btnSleep: 'Спать', btnWake: 'Разбудить',
+    lblPetChar: 'Персонаж', optCharAuto: 'Авто (Бык на + / Медведь на −)', optCharBull: 'Всегда Бык', optCharBear: 'Всегда Медведь',
+    lblPetSpd: 'Скорость анимации', optSpdFast: 'Быстро', optSpdNormal: 'Средне', optSpdSlow: 'Медленно',
+    cardMarkets: 'Новости и мировые биржи', lblTicker: 'Биржа и тикер для графика', lblBoard: 'Регион «Сводки 2×2»',
+    lblNewsLang: 'Язык новостей', lblNewsInt: 'Интервал новостей (мин)', lblNewsDur: 'Показ новости (сек)',
+    lblNightBrt: 'Ночная яркость (%)', btnSave: 'Сохранить настройки',
+    cardAlert: 'Отправить сообщение на экран', lblAlertTitle: 'Заголовок', lblAlertColor: 'Акцент',
+    colBlue: 'Синий', colGreen: 'Зелёный', colAmber: 'Янтарный', colRed: 'Красный',
+    lblAlertBody: 'Текст', btnSendAlert: 'Отправить на кубик', cardLogs: 'Журнал событий',
+    savedToast: 'Настройки сохранены',
+  },
+  en: {
+    brandTitle: 'SmallTV-Ultra • Control Panel',
+    devicePrefix: 'Device',
+    online: 'SmallTV Online', offline: 'Offline', freeSpace: 'Free',
+    cardScreen: 'Cube Screen', btnNewsNow: 'News Now', btnChartNow: 'Chart Now',
+    btnBoardNow: '2×2 Board', btnPetNow: 'Show Pet',
+    cardBrightness: 'Brightness', btnApplyBrt: 'Apply Brightness', lblNightMode: 'Night mode (00:00–08:00)',
+    cardMode: 'Display Mode', modeNewsChart: 'News + Chart', modeBoard: '2×2 Board', modePet: 'Tamagotchi', modePause: 'Pause',
+    statHunger: 'Hunger', statHappy: 'Mood', statEnergy: 'Energy', statXp: 'XP',
+    btnFeed: 'Feed', btnPlay: 'Play', btnPet: 'Pet', btnSleep: 'Sleep', btnWake: 'Wake Up',
+    lblPetChar: 'Character', optCharAuto: 'Auto (Bull + / Bear −)', optCharBull: 'Always Bull', optCharBear: 'Always Bear',
+    lblPetSpd: 'Animation Speed', optSpdFast: 'Fast', optSpdNormal: 'Normal', optSpdSlow: 'Slow',
+    cardMarkets: 'News & Global Markets', lblTicker: 'Exchange & Ticker', lblBoard: '2×2 Board Region',
+    lblNewsLang: 'News Language', lblNewsInt: 'News Interval (min)', lblNewsDur: 'News Hold (sec)',
+    lblNightBrt: 'Night Brightness (%)', btnSave: 'Save Settings',
+    cardAlert: 'Send Custom Alert', lblAlertTitle: 'Title', lblAlertColor: 'Accent',
+    colBlue: 'Blue', colGreen: 'Green', colAmber: 'Amber', colRed: 'Red',
+    lblAlertBody: 'Message', btnSendAlert: 'Send to Cube', cardLogs: 'Event Log',
+    savedToast: 'Settings saved',
+  },
+  zh: {
+    brandTitle: 'SmallTV-Ultra • 控制台',
+    devicePrefix: '设备',
+    online: '设备在线', offline: '连接断开', freeSpace: '可用空间',
+    cardScreen: '屏幕实时预览', btnNewsNow: '立即看新闻', btnChartNow: '立即看行情',
+    btnBoardNow: '2×2 市场看板', btnPetNow: '显示电子宠物',
+    cardBrightness: '屏幕亮度', btnApplyBrt: '应用亮度', lblNightMode: '夜间自动调暗 (00:00–08:00)',
+    cardMode: '运行模式', modeNewsChart: '新闻 + 行情', modeBoard: '2×2 看板', modePet: '牛熊宠物', modePause: '暂停',
+    statHunger: '饱食度', statHappy: '心情', statEnergy: '精力', statXp: '经验 (XP)',
+    btnFeed: '喂食', btnPlay: '玩耍', btnPet: '抚摸', btnSleep: '睡觉', btnWake: '叫醒',
+    lblPetChar: '宠物角色', optCharAuto: '自动（涨=牛 / 跌=熊）', optCharBull: '始终显示牛', optCharBear: '始终显示熊',
+    lblPetSpd: '动画速度', optSpdFast: '快', optSpdNormal: '中', optSpdSlow: '慢',
+    cardMarkets: '财经新闻与全球股市', lblTicker: '交易所与标的', lblBoard: '2×2 看板市场',
+    lblNewsLang: '新闻语言', lblNewsInt: '新闻间隔 (分钟)', lblNewsDur: '新闻停留 (秒)',
+    lblNightBrt: '夜间亮度 (%)', btnSave: '保存设置',
+    cardAlert: '发送自定义消息到屏幕', lblAlertTitle: '标题', lblAlertColor: '强调色',
+    colBlue: '蓝色', colGreen: '绿色', colAmber: '琥珀色', colRed: '红色',
+    lblAlertBody: '内容', btnSendAlert: '发送到屏幕', cardLogs: '运行日志',
+    savedToast: '设置已保存',
+  }
+};
+
+let uiLang = 'ru';
 let lastPreviewVersion = -1;
 let settingsHydrated = false;
+
+function t(k) { return (I18N[uiLang] && I18N[uiLang][k]) || I18N.ru[k] || k; }
+
+function applyUiLang(lang) {
+  uiLang = I18N[lang] ? lang : 'ru';
+  document.documentElement.lang = uiLang;
+  document.title = t('brandTitle');
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = t(key);
+  });
+  document.querySelectorAll('#langSwitch button').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.lang === uiLang);
+  });
+}
+
+async function setUiLang(lang) {
+  applyUiLang(lang);
+  await postJson('/api/settings', {ui_lang: lang});
+  toast(t('savedToast'));
+  refresh();
+}
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -452,6 +546,7 @@ async function refresh() {
     hydrateSelect(s.presets, s.settings.ticker);
 
     if (!settingsHydrated) {
+      applyUiLang(s.settings.ui_lang || 'ru');
       document.getElementById('tickerSel').value = s.settings.ticker;
       document.getElementById('boardPreset').value = s.settings.board_preset || 'moex';
       document.getElementById('newsLang').value = s.settings.news_lang || 'ru';
@@ -465,6 +560,15 @@ async function refresh() {
       document.getElementById('petSpd').value = s.settings.pet_speed || 'fast';
       settingsHydrated = true;
     }
+
+    document.getElementById('subtitle').textContent = `${t('devicePrefix')}: ${s.device_url}`;
+    const dot = document.getElementById('devDot');
+    dot.className = 'dot ' + (s.online ? 'ok' : 'err');
+    document.getElementById('devStatus').textContent = s.online ? t('online') : t('offline');
+    if (s.space && s.space.free != null) {
+      document.getElementById('spacePill').textContent = `${t('freeSpace')}: ${Math.round(s.space.free / 1024)} KB`;
+    }
+    document.getElementById('sleepBtn').textContent = s.pet.sleeping ? t('btnWake') : t('btnSleep');
 
     const p = s.pet;
     document.getElementById('petTitle').textContent = `${p.name} • LV ${p.level}`;
