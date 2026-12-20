@@ -32,6 +32,8 @@ class WeatherData:
     next_hours_prob: list[int]
     next_hours_mm: list[float]
     updated_at: str
+    next_hours_temp: list[float] | None = None
+    next_hours_cats: list[str] | None = None
 
 
 WMO_CONDITIONS: dict[str, dict[str, str]] = {
@@ -109,7 +111,7 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
                 "latitude": lat,
                 "longitude": lon,
                 "current": "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m",
-                "hourly": "precipitation_probability,precipitation",
+                "hourly": "temperature_2m,precipitation_probability,precipitation,weather_code",
                 "forecast_days": 2,
                 "timezone": "auto",
                 "wind_speed_unit": "ms",
@@ -131,8 +133,10 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
     # Почасовой радар осадков на ближайшие 6 часов
     hourly = data.get("hourly") or {}
     h_times = hourly.get("time") or []
+    h_temps = hourly.get("temperature_2m") or []
     h_probs = hourly.get("precipitation_probability") or []
     h_mms = hourly.get("precipitation") or []
+    h_codes = hourly.get("weather_code") or []
     cur_time = str(cur.get("time", ""))[:13]
 
     start_idx = 0
@@ -142,12 +146,16 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
             break
 
     labels: list[str] = []
+    temps: list[float] = []
     probs: list[int] = []
     mms: list[float] = []
+    cats: list[str] = []
     for i in range(start_idx, min(start_idx + 6, len(h_times))):
         labels.append(str(h_times[i])[11:13])
+        temps.append(float(h_temps[i]) if i < len(h_temps) and h_temps[i] is not None else float(cur.get("temperature_2m", 0.0)))
         probs.append(int(h_probs[i] or 0) if i < len(h_probs) else 0)
         mms.append(float(h_mms[i] or 0.0) if i < len(h_mms) else 0.0)
+        cats.append(_wmo_to_category(int(h_codes[i])) if i < len(h_codes) and h_codes[i] is not None else cat)
 
     # Качество воздуха (AQI) и UV — опционально
     aqi: int | None = None
@@ -184,6 +192,8 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
         next_hours_prob=probs or [0, 0, 0, 0, 0, 0],
         next_hours_mm=mms or [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         updated_at=datetime.now().strftime("%H:%M"),
+        next_hours_temp=temps or [float(cur.get("temperature_2m", 0.0))] * 6,
+        next_hours_cats=cats or [cat] * 6,
     )
 
 
@@ -206,4 +216,6 @@ def mock_weather(ui_lang: str = "ru") -> WeatherData:
         next_hours_prob=[75, 85, 60, 40, 25, 15],
         next_hours_mm=[0.8, 1.2, 0.5, 0.2, 0.0, 0.0],
         updated_at=datetime.now().strftime("%H:%M"),
+        next_hours_temp=[-14.0, -15.0, -15.0, -14.0, -13.0, -12.0],
+        next_hours_cats=["snow", "snow", "cloudy", "cloudy", "partly_cloudy", "clear"],
     )

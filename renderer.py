@@ -1341,7 +1341,12 @@ def image_bytes_to_rgb565(image_bytes: bytes) -> bytes:
 
 
 def render_weather_gif(data, ui_lang: str = "ru") -> bytes:
-    """Анимированная 240×240 погода + живой радар осадков на 6 часов (2× рендер, без шума)."""
+    """Minecraft Survival + HUD: анимированная 240×240 погода, смена биомов, радар-миникарта и хотбар."""
+    from weather_mc import render_minecraft_weather_gif
+    return render_minecraft_weather_gif(data, ui_lang=ui_lang, encode_gif_fn=_encode_gif)
+
+
+def _render_weather_gif_legacy(data, ui_lang: str = "ru") -> bytes:
     scale = 2
     w, h = SIZE * scale, SIZE * scale
     cat = getattr(data, "category", "partly_cloudy")
