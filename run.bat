@@ -42,7 +42,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [*] Устанавливаю зависимости (Pillow, requests)...
+echo [*] Устанавливаю зависимости...
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 (
     echo [!] Ошибка установки библиотек.
@@ -51,10 +51,9 @@ if errorlevel 1 (
 )
 
 :run_app
-echo [*] Запускаю SmallTV-Ultra: новости, MOEX, тамагочи и веб-пульт (http://127.0.0.1:8000)...
 if "%~1"=="" (
-    ".venv\Scripts\python.exe" main.py --open
-) else (
-    ".venv\Scripts\python.exe" main.py %*
+    start "" ".venv\Scripts\pythonw.exe" desktop_app.py
+    exit /b 0
 )
+".venv\Scripts\python.exe" main.py %*
 pause

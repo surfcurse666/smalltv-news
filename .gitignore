@@ -5,8 +5,11 @@ __pycache__/
 .venv/
 venv/
 
-# Локальное состояние и сгенерированные превью
+# Локальное состояние и сборки
 output/
+build/
+dist/
+*.spec
 state.json
 settings.json
 pet_state.json

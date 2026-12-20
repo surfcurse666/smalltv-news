@@ -107,8 +107,14 @@ HTML_PAGE = r"""<!doctype html>
   button.green { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
   button.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fde68a; }
   button.pink { background: rgba(244,114,182,0.16); border-color: rgba(244,114,182,0.45); color: #fbcfe8; }
-  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  @media (max-width: 600px) { .modes { grid-template-columns: 1fr 1fr; } }
+  .modes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  @media (max-width: 720px) { .modes { grid-template-columns: 1fr 1fr; } }
+  .perks { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 10px; }
+  .perk {
+    font-size: 11px; padding: 3px 8px; border-radius: 999px;
+    border: 1px solid var(--card-border); color: var(--muted); opacity: 0.55;
+  }
+  .perk.unlocked { border-color: rgba(250,204,21,0.55); color: #fde047; background: rgba(250,204,21,0.12); opacity: 1; }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
@@ -184,7 +190,7 @@ HTML_PAGE = r"""<!doctype html>
       </section>
 
       <section class="card">
-        <h2><span data-i18n="cardBrightness">Яркость экрана</span><span id="brtVal">80%</span></h2>
+        <h2><span data-i18n="cardBrightness">Яркость и система</span><span id="brtVal">80%</span></h2>
         <input type="range" id="brtRange" min="5" max="100" step="1" value="80" oninput="brtVal.textContent=this.value+'%'">
         <div class="btn-row" style="margin-top:10px">
           <button class="primary" style="flex:1" data-i18n="btnApplyBrt" onclick="applyBrightness()">Применить яркость</button>
@@ -192,6 +198,10 @@ HTML_PAGE = r"""<!doctype html>
         <div class="checkbox-line">
           <input type="checkbox" id="nightMode">
           <label for="nightMode" data-i18n="lblNightMode" style="margin:0;color:var(--text)">Ночной режим (00:00–08:00)</label>
+        </div>
+        <div class="checkbox-line">
+          <input type="checkbox" id="autostartChk" onchange="toggleAutostart()">
+          <label for="autostartChk" data-i18n="lblAutostart" style="margin:0;color:var(--text)">Автозапуск с Windows (в трей)</label>
         </div>
       </section>
     </div>
@@ -201,7 +211,8 @@ HTML_PAGE = r"""<!doctype html>
       <section class="card">
         <h2><span data-i18n="cardMode">Режим работы</span><span class="sub-note" id="nextNews">—</span></h2>
         <div class="modes">
-          <button data-mode="news_moex" data-i18n="modeNewsChart" onclick="setMode('news_moex')">Новости + MOEX</button>
+          <button data-mode="news_moex" data-i18n="modeNewsChart" onclick="setMode('news_moex')">Новости + Биржа</button>
+          <button data-mode="carousel" data-i18n="modeCarousel" onclick="setMode('carousel')">Карусель</button>
           <button data-mode="board" data-i18n="modeBoard" onclick="setMode('board')">Сводка 2×2</button>
           <button data-mode="pet" data-i18n="modePet" onclick="setMode('pet')">Тамагочи</button>
           <button data-mode="pause" data-i18n="modePause" onclick="setMode('pause')">Пауза</button>
@@ -213,7 +224,7 @@ HTML_PAGE = r"""<!doctype html>
           <span id="petTitle">МОЭКСИК • LV 1</span>
           <span class="pet-badge" id="petMood">—</span>
         </h2>
-        <div class="form-grid" style="margin-bottom:8px">
+        <div class="form-grid" style="margin-bottom:6px">
           <div>
             <div class="stat">
               <div class="stat-top"><span data-i18n="statHunger">Сытость</span><span id="pHunger">0%</span></div>
@@ -234,6 +245,11 @@ HTML_PAGE = r"""<!doctype html>
               <div class="bar"><span id="bXp" style="background:var(--green);width:0%"></span></div>
             </div>
           </div>
+        </div>
+        <div class="perks">
+          <span class="perk" id="perkGlasses" data-i18n="perkGlasses">LV 2 • Очки</span>
+          <span class="perk" id="perkChain" data-i18n="perkChain">LV 3 • Цепь</span>
+          <span class="perk" id="perkCrown" data-i18n="perkCrown">LV 5 • Корона</span>
         </div>
         <div class="btn-grid" style="grid-template-columns: repeat(4, 1fr)">
           <button class="amber" data-i18n="btnFeed" onclick="petAction('feed')">Покормить</button>
@@ -296,9 +312,33 @@ HTML_PAGE = r"""<!doctype html>
             <input type="number" id="newsDur" min="8" max="120" value="25">
           </div>
           <div>
+            <label for="carouselStep" data-i18n="lblCarouselStep">Шаг карусели (мин)</label>
+            <input type="number" id="carouselStep" min="1" max="60" value="4">
+          </div>
+          <div>
             <label for="nightBrt" data-i18n="lblNightBrt">Ночная яркость (%)</label>
             <input type="number" id="nightBrt" min="5" max="100" value="18">
           </div>
+          <div>
+            <label for="alertThr" data-i18n="lblAlertThr">Порог алерта (%/ч)</label>
+            <input type="number" id="alertThr" min="0.2" max="20" step="0.1" value="1.5">
+          </div>
+          <div>
+            <label for="deviceUrl" data-i18n="lblDeviceUrl">IP устройства SmallTV</label>
+            <input id="deviceUrl" placeholder="http://192.168.0.126">
+          </div>
+          <div>
+            <label for="newsInc" data-i18n="lblNewsInc">Фильтр новостей (показывать)</label>
+            <input id="newsInc" placeholder="ЦБ, ставка, нефть, BTC, NVDA">
+          </div>
+          <div>
+            <label for="newsExc" data-i18n="lblNewsExc">Исключить слова</label>
+            <input id="newsExc" placeholder="спорт, шоу">
+          </div>
+        </div>
+        <div class="checkbox-line" style="margin-top:10px">
+          <input type="checkbox" id="alertEnabled">
+          <label for="alertEnabled" data-i18n="lblAlertEnabled" style="margin:0;color:var(--text)">Срочные биржевые алерты при резком движении</label>
         </div>
         <div class="btn-row" style="margin-top:12px">
           <button class="primary" data-i18n="btnSave" onclick="saveSettings()">Сохранить настройки</button>
@@ -347,15 +387,20 @@ const I18N = {
     online: 'SmallTV онлайн', offline: 'Нет связи', freeSpace: 'Свободно',
     cardScreen: 'Экран кубика', btnNewsNow: 'Новость сейчас', btnChartNow: 'График сейчас',
     btnBoardNow: 'Сводка 2×2', btnPetNow: 'Показать питомца',
-    cardBrightness: 'Яркость экрана', btnApplyBrt: 'Применить яркость', lblNightMode: 'Ночной режим (00:00–08:00)',
-    cardMode: 'Режим работы', modeNewsChart: 'Новости + Биржа', modeBoard: 'Сводка 2×2', modePet: 'Тамагочи', modePause: 'Пауза',
+    cardBrightness: 'Яркость и система', btnApplyBrt: 'Применить яркость', lblNightMode: 'Ночной режим (00:00–08:00)',
+    lblAutostart: 'Автозапуск с Windows (в трей)',
+    cardMode: 'Режим работы', modeNewsChart: 'Новости + Биржа', modeCarousel: 'Карусель', modeBoard: 'Сводка 2×2', modePet: 'Тамагочи', modePause: 'Пауза',
     statHunger: 'Сытость', statHappy: 'Настроение', statEnergy: 'Энергия', statXp: 'Опыт (XP)',
+    perkGlasses: 'LV 2 • Очки', perkChain: 'LV 3 • Цепь', perkCrown: 'LV 5 • Корона',
     btnFeed: 'Покормить', btnPlay: 'Поиграть', btnPet: 'Погладить', btnSleep: 'Спать', btnWake: 'Разбудить',
     lblPetChar: 'Персонаж', optCharAuto: 'Авто (Бык на + / Медведь на −)', optCharBull: 'Всегда Бык', optCharBear: 'Всегда Медведь',
     lblPetSpd: 'Скорость анимации', optSpdFast: 'Быстро', optSpdNormal: 'Средне', optSpdSlow: 'Медленно',
     cardMarkets: 'Новости и мировые биржи', lblTicker: 'Биржа и тикер для графика', lblBoard: 'Регион «Сводки 2×2»',
     lblNewsLang: 'Язык новостей', lblNewsInt: 'Интервал новостей (мин)', lblNewsDur: 'Показ новости (сек)',
-    lblNightBrt: 'Ночная яркость (%)', btnSave: 'Сохранить настройки',
+    lblCarouselStep: 'Шаг карусели (мин)', lblNightBrt: 'Ночная яркость (%)',
+    lblAlertThr: 'Порог алерта (%/ч)', lblDeviceUrl: 'IP устройства SmallTV',
+    lblNewsInc: 'Фильтр новостей (показывать)', lblNewsExc: 'Исключить слова',
+    lblAlertEnabled: 'Срочные биржевые алерты при резком движении', btnSave: 'Сохранить настройки',
     cardAlert: 'Отправить сообщение на экран', lblAlertTitle: 'Заголовок', lblAlertColor: 'Акцент',
     colBlue: 'Синий', colGreen: 'Зелёный', colAmber: 'Янтарный', colRed: 'Красный',
     lblAlertBody: 'Текст', btnSendAlert: 'Отправить на кубик', cardLogs: 'Журнал событий',
@@ -368,15 +413,20 @@ const I18N = {
     online: 'SmallTV Online', offline: 'Offline', freeSpace: 'Free',
     cardScreen: 'Cube Screen', btnNewsNow: 'News Now', btnChartNow: 'Chart Now',
     btnBoardNow: '2×2 Board', btnPetNow: 'Show Pet',
-    cardBrightness: 'Brightness', btnApplyBrt: 'Apply Brightness', lblNightMode: 'Night mode (00:00–08:00)',
-    cardMode: 'Display Mode', modeNewsChart: 'News + Chart', modeBoard: '2×2 Board', modePet: 'Tamagotchi', modePause: 'Pause',
+    cardBrightness: 'Brightness & System', btnApplyBrt: 'Apply Brightness', lblNightMode: 'Night mode (00:00–08:00)',
+    lblAutostart: 'Start with Windows (minimized to tray)',
+    cardMode: 'Display Mode', modeNewsChart: 'News + Chart', modeCarousel: 'Carousel', modeBoard: '2×2 Board', modePet: 'Tamagotchi', modePause: 'Pause',
     statHunger: 'Hunger', statHappy: 'Mood', statEnergy: 'Energy', statXp: 'XP',
+    perkGlasses: 'LV 2 • Shades', perkChain: 'LV 3 • Gold Chain', perkCrown: 'LV 5 • Crown',
     btnFeed: 'Feed', btnPlay: 'Play', btnPet: 'Pet', btnSleep: 'Sleep', btnWake: 'Wake Up',
     lblPetChar: 'Character', optCharAuto: 'Auto (Bull + / Bear −)', optCharBull: 'Always Bull', optCharBear: 'Always Bear',
     lblPetSpd: 'Animation Speed', optSpdFast: 'Fast', optSpdNormal: 'Normal', optSpdSlow: 'Slow',
     cardMarkets: 'News & Global Markets', lblTicker: 'Exchange & Ticker', lblBoard: '2×2 Board Region',
     lblNewsLang: 'News Language', lblNewsInt: 'News Interval (min)', lblNewsDur: 'News Hold (sec)',
-    lblNightBrt: 'Night Brightness (%)', btnSave: 'Save Settings',
+    lblCarouselStep: 'Carousel Step (min)', lblNightBrt: 'Night Brightness (%)',
+    lblAlertThr: 'Alert Threshold (%/h)', lblDeviceUrl: 'SmallTV Device URL',
+    lblNewsInc: 'News Filter (include)', lblNewsExc: 'Exclude Keywords',
+    lblAlertEnabled: 'Urgent alerts on sharp market moves', btnSave: 'Save Settings',
     cardAlert: 'Send Custom Alert', lblAlertTitle: 'Title', lblAlertColor: 'Accent',
     colBlue: 'Blue', colGreen: 'Green', colAmber: 'Amber', colRed: 'Red',
     lblAlertBody: 'Message', btnSendAlert: 'Send to Cube', cardLogs: 'Event Log',
@@ -389,15 +439,20 @@ const I18N = {
     online: '设备在线', offline: '连接断开', freeSpace: '可用空间',
     cardScreen: '屏幕实时预览', btnNewsNow: '立即看新闻', btnChartNow: '立即看行情',
     btnBoardNow: '2×2 市场看板', btnPetNow: '显示电子宠物',
-    cardBrightness: '屏幕亮度', btnApplyBrt: '应用亮度', lblNightMode: '夜间自动调暗 (00:00–08:00)',
-    cardMode: '运行模式', modeNewsChart: '新闻 + 行情', modeBoard: '2×2 看板', modePet: '牛熊宠物', modePause: '暂停',
+    cardBrightness: '亮度与系统', btnApplyBrt: '应用亮度', lblNightMode: '夜间自动调暗 (00:00–08:00)',
+    lblAutostart: '随 Windows 开机自启（最小化到托盘）',
+    cardMode: '运行模式', modeNewsChart: '新闻 + 行情', modeCarousel: '智能轮播', modeBoard: '2×2 看板', modePet: '牛熊宠物', modePause: '暂停',
     statHunger: '饱食度', statHappy: '心情', statEnergy: '精力', statXp: '经验 (XP)',
+    perkGlasses: 'LV 2 • 墨镜', perkChain: 'LV 3 • 金链', perkCrown: 'LV 5 • 皇冠',
     btnFeed: '喂食', btnPlay: '玩耍', btnPet: '抚摸', btnSleep: '睡觉', btnWake: '叫醒',
     lblPetChar: '宠物角色', optCharAuto: '自动（涨=牛 / 跌=熊）', optCharBull: '始终显示牛', optCharBear: '始终显示熊',
     lblPetSpd: '动画速度', optSpdFast: '快', optSpdNormal: '中', optSpdSlow: '慢',
     cardMarkets: '财经新闻与全球股市', lblTicker: '交易所与标的', lblBoard: '2×2 看板市场',
     lblNewsLang: '新闻语言', lblNewsInt: '新闻间隔 (分钟)', lblNewsDur: '新闻停留 (秒)',
-    lblNightBrt: '夜间亮度 (%)', btnSave: '保存设置',
+    lblCarouselStep: '轮播切换 (分钟)', lblNightBrt: '夜间亮度 (%)',
+    lblAlertThr: '异动预警阈值 (%/时)', lblDeviceUrl: 'SmallTV 设备地址',
+    lblNewsInc: '关键词筛选（仅看）', lblNewsExc: '屏蔽关键词',
+    lblAlertEnabled: '开启行情急涨急跌预警弹窗', btnSave: '保存设置',
     cardAlert: '发送自定义消息到屏幕', lblAlertTitle: '标题', lblAlertColor: '强调色',
     colBlue: '蓝色', colGreen: '绿色', colAmber: '琥珀色', colRed: '红色',
     lblAlertBody: '内容', btnSendAlert: '发送到屏幕', cardLogs: '运行日志',
@@ -483,14 +538,27 @@ async function applyBrightness() {
   refresh();
 }
 
+async function toggleAutostart() {
+  const autostart = document.getElementById('autostartChk').checked;
+  await postJson('/api/settings', {autostart});
+  toast(t('savedToast'));
+  refresh();
+}
+
 async function saveSettings() {
   const payload = {
+    device_url: document.getElementById('deviceUrl').value.trim(),
     ticker: document.getElementById('tickerSel').value,
     board_preset: document.getElementById('boardPreset').value,
     news_lang: document.getElementById('newsLang').value,
     news_interval_min: parseInt(document.getElementById('newsInt').value, 10),
     news_display_sec: parseInt(document.getElementById('newsDur').value, 10),
+    carousel_step_min: parseInt(document.getElementById('carouselStep').value, 10),
     night_brightness: parseInt(document.getElementById('nightBrt').value, 10),
+    alert_threshold_pct: parseFloat(document.getElementById('alertThr').value),
+    alert_enabled: document.getElementById('alertEnabled').checked,
+    news_include: document.getElementById('newsInc').value,
+    news_exclude: document.getElementById('newsExc').value,
     night_mode: document.getElementById('nightMode').checked,
     day_brightness: parseInt(document.getElementById('brtRange').value, 10),
   };
@@ -534,8 +602,15 @@ async function refresh() {
       document.getElementById('newsLang').value = s.settings.news_lang || 'ru';
       document.getElementById('newsInt').value = s.settings.news_interval_min;
       document.getElementById('newsDur').value = s.settings.news_display_sec;
+      document.getElementById('carouselStep').value = s.settings.carousel_step_min || 4;
       document.getElementById('nightBrt').value = s.settings.night_brightness;
+      document.getElementById('alertThr').value = s.settings.alert_threshold_pct ?? 1.5;
+      document.getElementById('alertEnabled').checked = s.settings.alert_enabled !== false;
+      document.getElementById('deviceUrl').value = s.settings.device_url || s.device_url;
+      document.getElementById('newsInc').value = s.settings.news_include || '';
+      document.getElementById('newsExc').value = s.settings.news_exclude || '';
       document.getElementById('nightMode').checked = !!s.settings.night_mode;
+      document.getElementById('autostartChk').checked = !!s.settings.autostart;
       document.getElementById('brtRange').value = s.settings.brightness;
       document.getElementById('brtVal').textContent = s.settings.brightness + '%';
       document.getElementById('petChar').value = s.settings.pet_character || 'auto';
@@ -583,6 +658,10 @@ async function refresh() {
     document.getElementById('pXp').textContent = `${p.xp} / ${p.xp_next}`;
     document.getElementById('bXp').style.width = Math.min(100, Math.round(p.xp / Math.max(1, p.xp_next) * 100)) + '%';
     document.getElementById('sleepBtn').textContent = p.sleeping ? t('btnWake') : t('btnSleep');
+    const acc = new Set(p.accessories || []);
+    document.getElementById('perkGlasses').classList.toggle('unlocked', acc.has('glasses'));
+    document.getElementById('perkChain').classList.toggle('unlocked', acc.has('chain'));
+    document.getElementById('perkCrown').classList.toggle('unlocked', acc.has('crown'));
 
     document.getElementById('previewLabel').textContent = s.preview_label || '—';
     document.getElementById('previewMeta').textContent = s.preview_meta || '';
@@ -695,8 +774,13 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
 
             self._send_json({"error": "Not found"}, status=404)
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    try:
+        server = ThreadingHTTPServer((host, port), Handler)
+    except OSError:
+        # Если порт 8000 занят, берём свободный локальный порт
+        server = ThreadingHTTPServer((host, 0), Handler)
+    actual_port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    logger.info("Веб-пульт запущен: http://%s:%d", host, port)
+    logger.info("Веб-пульт запущен: http://%s:%d", host, actual_port)
     return server

@@ -24,6 +24,11 @@ class SmallTVClient:
         self._lock = threading.Lock()
         self._last_shown: str | None = None
 
+    def set_base_url(self, base_url: str) -> None:
+        with self._lock:
+            self.base_url = base_url.rstrip("/")
+            self._last_shown = None
+
     def check_connection(self) -> bool:
         """Проверяет, отвечает ли веб-интерфейс SmallTV-Ultra."""
         with self._lock:

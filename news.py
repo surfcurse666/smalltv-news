@@ -17,10 +17,11 @@ from PIL import Image
 import requests
 
 import config
+from paths import app_dir
 
 logger = logging.getLogger(__name__)
 
-STATE_FILE = Path(__file__).parent / "state.json"
+STATE_FILE = app_dir() / "state.json"
 MAX_SEEN_IDS = 180
 
 HEADERS = {
@@ -329,13 +330,34 @@ def _parse_wscn_cn(source: str, url: str) -> list[NewsItem]:
     return items
 
 
-def fetch_next_news(mark_seen: bool = True, lang: str = config.DEFAULT_NEWS_LANG) -> NewsItem | None:
-    """Возвращает свежую экономическую новость на выбранном языке (ru | zh | en | all)."""
+def _parse_keywords(raw: str) -> list[str]:
+    return [part.strip().lower() for part in re.split(r"[,;\n]+", raw or "") if part.strip()]
+
+
+def _matches_filters(item: NewsItem, include_kw: list[str], exclude_kw: list[str]) -> bool:
+    haystack = f"{item.title} {item.summary}".lower()
+    if exclude_kw and any(kw in haystack for kw in exclude_kw):
+        return False
+    if include_kw and not any(kw in haystack for kw in include_kw):
+        return False
+    return True
+
+
+def fetch_next_news(
+    mark_seen: bool = True,
+    lang: str = config.DEFAULT_NEWS_LANG,
+    include_keywords: str = "",
+    exclude_keywords: str = "",
+) -> NewsItem | None:
+    """Возвращает свежую экономическую новость (ru | zh | en | all) с фильтром по ключевым словам."""
     seen = _load_seen()
     seen_set = set(seen)
+    include_kw = _parse_keywords(include_keywords)
+    exclude_kw = _parse_keywords(exclude_keywords)
 
     langs = ["ru", "zh", "en"] if lang == "all" else ([lang] if lang in config.NEWS_FEEDS_BY_LANG else ["ru"])
     candidates: list[NewsItem] = []
+    slice_limit = 30 if (include_kw or exclude_kw) else 10
 
     for lg in langs:
         for source, kind, url in config.NEWS_FEEDS_BY_LANG.get(lg, []):
@@ -347,12 +369,21 @@ def fetch_next_news(mark_seen: bool = True, lang: str = config.DEFAULT_NEWS_LANG
                 else:
                     feed_items = _parse_feed(source, url, lang=lg)
                 logger.info("Новости [%s] %s: получено %d", lg.upper(), source, len(feed_items))
-                candidates.extend(feed_items[:10])
+                candidates.extend(feed_items[:slice_limit])
             except Exception as exc:
                 logger.warning("Ошибка ленты %s (%s): %s", source, url, exc)
 
     if not candidates:
         return None
+
+    if include_kw or exclude_kw:
+        filtered = [item for item in candidates if _matches_filters(item, include_kw, exclude_kw)]
+        if filtered:
+            candidates = filtered
+        elif include_kw:
+            logger.info("Нет новостей по фильтру (%s) — показываю общую ленту", include_keywords)
+            if exclude_kw:
+                candidates = [i for i in candidates if _matches_filters(i, [], exclude_kw)] or candidates
 
     unseen = [item for item in candidates if item.item_id not in seen_set]
     pool = unseen if unseen else candidates

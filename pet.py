@@ -1,4 +1,4 @@
-"""Биржевой тамагочи «МОЭКСИК»: состояние, уход и реакция на индекс IMOEX."""
+"""Биржевой тамагочи (Бык / Медведь): состояние, пассивный XP и эволюция по уровням."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ from pathlib import Path
 import threading
 import time
 
-PET_STATE_FILE = Path(__file__).parent / "pet_state.json"
+from paths import app_dir
+
+PET_STATE_FILE = app_dir() / "pet_state.json"
 
 
 @dataclass
@@ -18,10 +20,11 @@ class PetState:
     happy: float = 76.0       # 0..100
     energy: float = 84.0      # 0..100
     xp: int = 0
+    passive_xp_acc: float = 0.0
     level: int = 1
     sleeping: bool = False
     last_action: str = "idle"       # idle | feed | play | pet | sleep | wake
-    last_action_until: float = 0.0  # timestamp до которого показывается анимация действия
+    last_action_until: float = 0.0
     last_tick: float = 0.0
 
 
@@ -35,6 +38,18 @@ MOOD_LABELS = {
     "play": "ИГРАЕТ СО СВЕЧАМИ",
     "pet": "МУРЧИТ ОТ РАДОСТИ",
 }
+
+
+def unlocked_accessories(level: int) -> list[str]:
+    """Открытые аксессуары эволюции по уровню."""
+    acc: list[str] = []
+    if level >= 2:
+        acc.append("glasses")   # Очки трейдера
+    if level >= 3:
+        acc.append("chain")     # Золотая цепь
+    if level >= 5:
+        acc.append("crown")     # Корона
+    return acc
 
 
 class MarketPet:
@@ -72,6 +87,8 @@ class MarketPet:
         self.state.energy = max(0.0, min(100.0, self.state.energy))
 
     def _gain_xp(self, amount: int) -> None:
+        if amount <= 0:
+            return
         self.state.xp += amount
         while self.state.xp >= self.state.level * 100:
             self.state.xp -= self.state.level * 100
@@ -82,17 +99,26 @@ class MarketPet:
             self.state.last_tick = now
             return
         elapsed_hours = max(0.0, min(24.0, (now - self.state.last_tick) / 3600.0))
-        if elapsed_hours < 0.005:
+        if elapsed_hours < 0.004:
             return
         self.state.last_tick = now
 
         if self.state.sleeping:
             self.state.energy += elapsed_hours * 22.0
             self.state.hunger -= elapsed_hours * 2.5
+            # Во сне тоже капает небольшой пассивный опыт
+            self.state.passive_xp_acc += elapsed_hours * 8.0
         else:
-            self.state.hunger -= elapsed_hours * 5.5
-            self.state.happy -= elapsed_hours * 3.5
-            self.state.energy -= elapsed_hours * 4.0
+            self.state.hunger -= elapsed_hours * 5.0
+            self.state.happy -= elapsed_hours * 3.2
+            self.state.energy -= elapsed_hours * 3.8
+            # Пассивный XP за активные торговые часы (+24 XP/ч)
+            self.state.passive_xp_acc += elapsed_hours * 24.0
+
+        whole_xp = int(self.state.passive_xp_acc)
+        if whole_xp >= 1:
+            self.state.passive_xp_acc -= whole_xp
+            self._gain_xp(whole_xp)
 
         if self.state.last_action != "idle" and now >= self.state.last_action_until:
             self.state.last_action = "idle"
@@ -157,6 +183,7 @@ class MarketPet:
             "xp": int(self.state.xp),
             "xp_next": int(self.state.level * 100),
             "level": int(self.state.level),
+            "accessories": unlocked_accessories(int(self.state.level)),
             "sleeping": bool(self.state.sleeping),
             "mood": mood,
             "mood_label": MOOD_LABELS.get(mood, ""),

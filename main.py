@@ -1,4 +1,4 @@
-"""Главный модуль: планировщик (Новости + MOEX, Сводка 2×2, Биржевой тамагочи) + веб-пульт."""
+"""Главный модуль: планировщик (Новости, Биржи, Карусель, Алерты, Тамагочи) + веб-пульт."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import argparse
 from collections import deque
 from datetime import datetime
 import logging
-from pathlib import Path
 import queue
 import sys
 import threading
@@ -17,6 +16,7 @@ import config
 from i18n import tr, tr_mood
 from moex import fetch_market_board, fetch_moex_chart, mock_market_board, mock_moex_chart
 from news import fetch_next_news, mock_news_item
+from paths import app_dir
 from pet import MarketPet
 from renderer import (
     render_alert_jpg,
@@ -29,7 +29,7 @@ from settings_store import SettingsStore
 from smalltv import SmallTVClient
 from web_ui import start_web_server
 
-OUTPUT_DIR = Path(__file__).parent / "output"
+OUTPUT_DIR = app_dir() / "output"
 
 LOG_RING: deque[str] = deque(maxlen=40)
 
@@ -60,30 +60,39 @@ def _in_night_hours(hour: int, start_h: int, end_h: int) -> bool:
 
 
 class AppController:
-    def __init__(self, client: SmallTVClient) -> None:
-        self.client = client
+    def __init__(self, client: SmallTVClient | None = None) -> None:
         self.settings = SettingsStore()
+        self.client = client or SmallTVClient(str(self.settings.get("device_url", config.DEVICE_URL)))
         self.pet = MarketPet(default_name=str(self.settings.get("pet_name", config.PET_NAME)))
         self._queue: queue.Queue[tuple[str, dict]] = queue.Queue()
         self._wakeup = threading.Event()
+        self._stop_event = threading.Event()
         self._preview_lock = threading.Lock()
 
         self._preview_bytes: bytes = b""
         self._preview_mime: str = "image/jpeg"
-        self._preview_label: str = "Ожидание…"
+        self._preview_label: str = tr(self.settings.get("ui_lang", "ru"), "lbl_waiting")
         self._preview_meta: str = ""
         self._preview_version: int = 0
 
         self._online: bool = False
         self._space: dict | None = None
-        self._imoex_info: dict | None = None
+        self._market_info: dict | None = None
         self._last_chart_sig: tuple | None = None
         self._last_board_sig: tuple | None = None
         self._last_pet_sig: tuple | None = None
         self._last_pushed_brt: int | None = None
         self._next_news_at: float = time.monotonic()
+        self._next_carousel_at: float = time.monotonic()
+        self._carousel_idx: int = 0
         self._status_checked_at: float = 0.0
         self._hold_override_until: float = 0.0
+        self._last_alert_key: tuple[str, str] | None = None
+        self._last_alert_at: float = 0.0
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        self._wakeup.set()
 
     def _set_preview(self, data: bytes, mime: str, label: str, meta: str) -> None:
         with self._preview_lock:
@@ -97,34 +106,52 @@ class AppController:
         with self._preview_lock:
             if self._preview_bytes:
                 return self._preview_bytes, self._preview_mime
-        # Стартовая заглушка, пока первый кадр не готов
-        data = render_alert_jpg("SmallTV-Ultra", "Загрузка данных…", "blue")
+        ui_lang = str(self.settings.get("ui_lang", "ru"))
+        data = render_alert_jpg("SmallTV-Ultra", tr(ui_lang, "lbl_waiting"), "blue", ui_lang=ui_lang)
         return data, "image/jpeg"
 
     def update_settings(self, patch: dict) -> dict:
         prev_ticker = self.settings.get("ticker")
         prev_mode = self.settings.get("mode")
+        prev_url = self.settings.get("device_url")
         updated = self.settings.update(patch)
+
+        if updated.get("device_url") != prev_url:
+            self.client.set_base_url(str(updated["device_url"]))
+            self._last_chart_sig = None
+            self._last_board_sig = None
+            self._last_pet_sig = None
+            self._status_checked_at = 0.0
+
         if updated.get("ticker") != prev_ticker:
             self._last_chart_sig = None
             self._last_pet_sig = None
-            self._imoex_info = None
+            self._market_info = None
+            self._last_alert_key = None
+
         if patch.get("board_preset"):
             self._last_board_sig = None
+
         if patch.get("ui_lang"):
             self._last_chart_sig = None
             self._last_pet_sig = None
             cur_mode = updated.get("mode")
             if cur_mode == "pet":
                 self._queue.put(("show_pet", {"force": True}))
-            elif cur_mode == "news_moex":
+            elif cur_mode in ("news_moex", "carousel"):
                 self._queue.put(("show_chart", {}))
+
         if patch.get("pet_character") or patch.get("pet_speed"):
             self._last_pet_sig = None
+
         if updated.get("mode") != prev_mode:
             self._hold_override_until = 0.0
             if updated["mode"] == "news_moex":
                 self._next_news_at = time.monotonic()
+            elif updated["mode"] == "carousel":
+                self._carousel_idx = 0
+                self._next_carousel_at = time.monotonic()
+
         self._wakeup.set()
         return updated
 
@@ -155,7 +182,7 @@ class AppController:
         snap = self.pet.apply_action(action)
         snap["mood_label"] = tr_mood(snap.get("mood", "neutral"), ui_lang)
         self._last_pet_sig = None
-        if self.settings.get("mode") == "pet":
+        if self.settings.get("mode") in ("pet", "carousel"):
             self._queue.put(("show_pet", {"force": True}))
             self._wakeup.set()
         return snap
@@ -201,8 +228,8 @@ class AppController:
         if not chart:
             return
         active_ticker = str(self.settings.get("ticker", config.MOEX_TICKER)).upper()
-        if chart.ticker.upper() == active_ticker or self._imoex_info is None:
-            self._imoex_info = {
+        if chart.ticker.upper() == active_ticker or self._market_info is None:
+            self._market_info = {
                 "ticker": chart.ticker,
                 "title": chart.title,
                 "exchange": getattr(chart, "exchange", "MOEX"),
@@ -212,11 +239,47 @@ class AppController:
                 "updated": chart.updated_at,
             }
 
+    def _check_market_alert(self, chart) -> bool:
+        """Срочный алерт при резком движении выбранного инструмента."""
+        s = self.settings.get_all()
+        if not chart or not s.get("alert_enabled", True):
+            return False
+        threshold = float(s.get("alert_threshold_pct", 1.5))
+        speed = float(getattr(chart, "speed_pct_per_hour", 0.0))
+        pct = float(chart.change_pct)
+
+        triggered = abs(speed) >= threshold or abs(pct) >= threshold * 1.6
+        if not triggered:
+            return False
+
+        direction = "up" if (speed if abs(speed) >= threshold else pct) >= 0 else "down"
+        key = (chart.ticker.upper(), direction)
+        now = time.monotonic()
+        # Не повторяем одинаковый алерт чаще раза в 30 минут
+        if self._last_alert_key == key and (now - self._last_alert_at) < 1800:
+            return False
+
+        self._last_alert_key = key
+        self._last_alert_at = now
+        ui_lang = str(s.get("ui_lang", "ru"))
+        title_key = "urgent_up_title" if direction == "up" else "urgent_down_title"
+        title = tr(ui_lang, title_key).format(ticker=chart.title)
+        price_str = f"{chart.last_price:,.1f}".replace(",", " ") if chart.last_price >= 1000 else f"{chart.last_price:.2f}"
+        body = tr(ui_lang, "urgent_body").format(price=price_str, pct=pct, speed=speed)
+        color = "green" if direction == "up" else "red"
+        logger.warning("Срочный алерт: %s (%+.2f%%, скорость %+.2f%%/ч)", chart.title, pct, speed)
+        return self.show_alert(title, body, color, hold_sec=25)
+
     def show_news(self) -> bool:
         s = self.settings.get_all()
         lang = str(s.get("news_lang", config.DEFAULT_NEWS_LANG))
         ui_lang = str(s.get("ui_lang", "ru"))
-        item = fetch_next_news(mark_seen=True, lang=lang)
+        item = fetch_next_news(
+            mark_seen=True,
+            lang=lang,
+            include_keywords=str(s.get("news_include", "")),
+            exclude_keywords=str(s.get("news_exclude", "")),
+        )
         if not item:
             logger.warning("Новости [%s] не получены", lang)
             return False
@@ -232,7 +295,7 @@ class AppController:
         self._online = ok
         return ok
 
-    def show_chart(self, force_upload: bool = False) -> bool:
+    def show_chart(self, force_upload: bool = False, check_alert: bool = True) -> bool:
         s = self.settings.get_all()
         chart = fetch_moex_chart(
             s["ticker"],
@@ -244,6 +307,9 @@ class AppController:
         if not chart:
             return False
         self._record_market(chart)
+        if check_alert and self._check_market_alert(chart):
+            return True
+
         ui_lang = str(s.get("ui_lang", "ru"))
         sig = (
             chart.ticker,
@@ -293,8 +359,7 @@ class AppController:
             return ok
         return self.client.show_image(config.DEVICE_BOARD_FILENAME)
 
-    def show_pet(self, force_upload: bool = False) -> bool:
-        # Тамагочи реагирует на ВЫБРАННЫЙ в настройках индекс/тикер
+    def show_pet(self, force_upload: bool = False, check_alert: bool = True) -> bool:
         s = self.settings.get_all()
         active = fetch_moex_chart(
             s["ticker"],
@@ -305,10 +370,13 @@ class AppController:
         )
         if active:
             self._record_market(active)
-        pct = self._imoex_info["pct"] if self._imoex_info else None
-        price = self._imoex_info["last"] if self._imoex_info else None
-        speed = self._imoex_info.get("speed") if self._imoex_info else None
-        ticker_title = (self._imoex_info.get("title") if self._imoex_info else None) or str(s.get("ticker_title", "IMOEX"))
+            if check_alert and self._check_market_alert(active):
+                return True
+
+        pct = self._market_info["pct"] if self._market_info else None
+        price = self._market_info["last"] if self._market_info else None
+        speed = self._market_info.get("speed") if self._market_info else None
+        ticker_title = (self._market_info.get("title") if self._market_info else None) or str(s.get("ticker_title", "IMOEX"))
         character = str(s.get("pet_character", "auto"))
         anim_speed = str(s.get("pet_speed", "fast"))
         ui_lang = str(s.get("ui_lang", "ru"))
@@ -351,34 +419,38 @@ class AppController:
             return ok
         return self.client.show_image(config.DEVICE_PET_FILENAME)
 
-    def show_alert(self, title: str, body: str, color: str = "blue") -> bool:
+    def show_alert(self, title: str, body: str, color: str = "blue", hold_sec: int = 30) -> bool:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
         jpg_bytes = render_alert_jpg(title, body, color, ui_lang=ui_lang)
         self._set_preview(jpg_bytes, "image/jpeg", tr(ui_lang, "lbl_alert"), title[:40] or tr(ui_lang, "lbl_alert"))
         ok = self.client.push_bytes(jpg_bytes, config.DEVICE_ALERT_FILENAME, "image/jpeg")
         self._online = ok
         if ok:
-            self._hold_override_until = time.monotonic() + 30
+            self._hold_override_until = time.monotonic() + hold_sec
         return ok
 
     def get_status(self) -> dict:
         s = self.settings.get_all()
         ui_lang = str(s.get("ui_lang", "ru"))
-        pct = self._imoex_info["pct"] if self._imoex_info else None
-        rem = max(0, int(self._next_news_at - time.monotonic()))
-        next_txt = (
-            tr(ui_lang, "next_news").format(m=rem // 60, s=rem % 60)
-            if s["mode"] == "news_moex"
-            else tr(ui_lang, "next_news_off")
-        )
+        pct = self._market_info["pct"] if self._market_info else None
+        now = time.monotonic()
+        if s["mode"] == "news_moex":
+            rem = max(0, int(self._next_news_at - now))
+            next_txt = tr(ui_lang, "next_news").format(m=rem // 60, s=rem % 60)
+        elif s["mode"] == "carousel":
+            rem = max(0, int(self._next_carousel_at - now))
+            next_txt = tr(ui_lang, "next_carousel").format(m=rem // 60, s=rem % 60)
+        else:
+            next_txt = tr(ui_lang, "next_news_off")
+
         pet_snap = self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME)))
         pet_snap["mood_label"] = tr_mood(pet_snap.get("mood", "neutral"), ui_lang)
         return {
             "device_url": self.client.base_url,
             "online": self._online,
             "space": self._space,
-            "imoex": self._imoex_info,
-            "market": self._imoex_info,
+            "imoex": self._market_info,
+            "market": self._market_info,
             "settings": s,
             "presets": config.TICKER_PRESETS,
             "pet": pet_snap,
@@ -401,13 +473,13 @@ class AppController:
                 self.show_news()
                 self._hold_override_until = time.monotonic() + int(self.settings.get("news_display_sec", 25))
             elif cmd == "show_chart":
-                self.show_chart(force_upload=True)
+                self.show_chart(force_upload=True, check_alert=False)
                 self._hold_override_until = time.monotonic() + 60
             elif cmd == "show_board":
                 self.show_board(force_upload=True)
                 self._hold_override_until = time.monotonic() + 60
             elif cmd == "show_pet":
-                self.show_pet(force_upload=bool(args.get("force", True)))
+                self.show_pet(force_upload=bool(args.get("force", True)), check_alert=False)
                 self._hold_override_until = time.monotonic() + 60
             elif cmd == "show_alert":
                 self.show_alert(args.get("title", ""), args.get("body", ""), args.get("color", "blue"))
@@ -418,7 +490,7 @@ class AppController:
         hold = int(self.settings.get("news_display_sec", config.NEWS_DISPLAY_SEC))
         logger.info("Держу новость %d с…", hold)
         time.sleep(hold)
-        self.show_chart(force_upload=True)
+        self.show_chart(force_upload=True, check_alert=False)
         logger.info("Режим --once завершён.")
 
     def run_forever(self) -> None:
@@ -431,10 +503,15 @@ class AppController:
         self._refresh_device_health(force=True)
         last_refresh = 0.0
         self._next_news_at = time.monotonic()
+        self._next_carousel_at = time.monotonic()
 
-        while True:
+        carousel_steps = ("news", "chart", "board", "pet")
+
+        while not self._stop_event.is_set():
             self._wakeup.clear()
             self._drain_commands()
+            if self._stop_event.is_set():
+                break
             self._sync_night_brightness()
             self._refresh_device_health()
 
@@ -452,6 +529,8 @@ class AppController:
                         if ok:
                             logger.info("Держу новость %d с…", hold_sec)
                             self._wakeup.wait(timeout=hold_sec)
+                            if self._stop_event.is_set():
+                                break
                             if self._drain_commands():
                                 continue
                             if self.settings.get("mode") != "news_moex":
@@ -461,6 +540,25 @@ class AppController:
                     elif now - last_refresh >= refresh_every:
                         self.show_chart(force_upload=False)
                         last_refresh = time.monotonic()
+
+                elif mode == "carousel":
+                    if now >= self._next_carousel_at:
+                        step = carousel_steps[self._carousel_idx % len(carousel_steps)]
+                        self._carousel_idx += 1
+                        step_sec = int(self.settings.get("carousel_step_min", 4)) * 60
+                        if step == "news":
+                            hold_sec = int(self.settings.get("news_display_sec", 25))
+                            ok = self.show_news()
+                            self._next_carousel_at = time.monotonic() + (hold_sec if ok else 3)
+                        elif step == "chart":
+                            self.show_chart(force_upload=False)
+                            self._next_carousel_at = time.monotonic() + step_sec
+                        elif step == "board":
+                            self.show_board(force_upload=False)
+                            self._next_carousel_at = time.monotonic() + step_sec
+                        elif step == "pet":
+                            self.show_pet(force_upload=False)
+                            self._next_carousel_at = time.monotonic() + step_sec
 
                 elif mode == "board":
                     if now - last_refresh >= refresh_every:
@@ -507,13 +605,14 @@ def run_preview(use_mock: bool = False) -> None:
         moex_change_pct=pct,
         moex_price=chart_data.last_price if chart_data else None,
         speed_pct_per_hour=spd,
+        ticker_title=chart_data.title if chart_data else "IMOEX",
     )
     (OUTPUT_DIR / "preview_pet.gif").write_bytes(pet_bytes)
     logger.info("Сохранён preview_pet.gif (%.1f КБ) — настроение: %s", len(pet_bytes) / 1024, snap["mood_label"])
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="SmallTV-Ultra: Новости, MOEX, Сводка 2×2, Тамагочи + веб-пульт")
+    parser = argparse.ArgumentParser(description="SmallTV-Ultra: Мировые биржи, Новости, Карусель, Тамагочи + веб-пульт")
     parser.add_argument("--check", action="store_true", help="Проверить доступность SmallTV-Ultra")
     parser.add_argument("--preview", action="store_true", help="Сохранить превью всех режимов в output/")
     parser.add_argument("--mock", action="store_true", help="Использовать тестовые данные (с --preview)")
@@ -526,11 +625,10 @@ def main() -> int:
         run_preview(use_mock=args.mock)
         return 0
 
-    client = SmallTVClient(config.DEVICE_URL)
+    controller = AppController()
     if args.check:
-        return 0 if client.check_connection() else 1
+        return 0 if controller.client.check_connection() else 1
 
-    controller = AppController(client)
     if args.once:
         controller.run_once()
         return 0

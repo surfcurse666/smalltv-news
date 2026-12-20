@@ -7,12 +7,15 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import autostart
 import config
+from paths import app_dir
 
-SETTINGS_FILE = Path(__file__).parent / "settings.json"
+SETTINGS_FILE = app_dir() / "settings.json"
 
 DEFAULTS: dict[str, Any] = {
-    "mode": config.DEFAULT_MODE,                  # news_moex | board | pet | pause
+    "device_url": config.DEVICE_URL,
+    "mode": config.DEFAULT_MODE,                  # news_moex | carousel | board | pet | pause
     "ticker": config.MOEX_TICKER,
     "ticker_title": config.MOEX_DISPLAY_TITLE,
     "ticker_type": config.MOEX_ASSET_TYPE,
@@ -23,7 +26,12 @@ DEFAULTS: dict[str, Any] = {
     "ui_lang": "ru",                              # ru | en | zh
     "news_interval_min": max(1, config.NEWS_INTERVAL_SEC // 60),
     "news_display_sec": config.NEWS_DISPLAY_SEC,
+    "carousel_step_min": 4,                       # минут на каждый экран в режиме карусели
     "chart_refresh_sec": config.CHART_REFRESH_SEC,
+    "news_include": "",                           # ключевые слова через запятую (включить)
+    "news_exclude": "",                           # ключевые слова через запятую (скрыть)
+    "alert_enabled": True,                        # срочные биржевые алерты
+    "alert_threshold_pct": 1.5,                   # порог резкого движения (% в час)
     "night_mode": config.NIGHT_MODE_ENABLED,
     "night_start_hour": config.NIGHT_START_HOUR,
     "night_end_hour": config.NIGHT_END_HOUR,
@@ -31,11 +39,12 @@ DEFAULTS: dict[str, Any] = {
     "night_brightness": config.NIGHT_BRIGHTNESS,
     "brightness": config.DAY_BRIGHTNESS,
     "pet_name": config.PET_NAME,
-    "pet_character": "auto",        # auto (Бык на + / Медведь на -) | bull | bear
-    "pet_speed": "fast",            # slow | normal | fast
+    "pet_character": "auto",                      # auto | bull | bear
+    "pet_speed": "fast",                          # slow | normal | fast
+    "autostart": False,
 }
 
-VALID_MODES = {"news_moex", "board", "pet", "pause"}
+VALID_MODES = {"news_moex", "carousel", "board", "pet", "pause"}
 
 
 class SettingsStore:
@@ -44,6 +53,7 @@ class SettingsStore:
         self._lock = threading.Lock()
         self._data: dict[str, Any] = dict(DEFAULTS)
         self.load()
+        self._data["autostart"] = autostart.is_autostart_enabled()
 
     def load(self) -> None:
         with self._lock:
@@ -77,6 +87,13 @@ class SettingsStore:
 
     def update(self, patch: dict[str, Any]) -> dict[str, Any]:
         with self._lock:
+            if "device_url" in patch and isinstance(patch["device_url"], str):
+                url = patch["device_url"].strip().rstrip("/")
+                if url and not url.startswith(("http://", "https://")):
+                    url = "http://" + url
+                if url:
+                    self._data["device_url"] = url
+
             if "mode" in patch and patch["mode"] in VALID_MODES:
                 self._data["mode"] = patch["mode"]
 
@@ -113,6 +130,7 @@ class SettingsStore:
             for key, lo, hi in (
                 ("news_interval_min", 1, 180),
                 ("news_display_sec", 8, 120),
+                ("carousel_step_min", 1, 60),
                 ("chart_refresh_sec", 60, 3600),
                 ("night_start_hour", 0, 23),
                 ("night_end_hour", 0, 23),
@@ -127,8 +145,25 @@ class SettingsStore:
                     except (TypeError, ValueError):
                         pass
 
-            if "night_mode" in patch:
-                self._data["night_mode"] = bool(patch["night_mode"])
+            if "alert_threshold_pct" in patch:
+                try:
+                    val_f = float(patch["alert_threshold_pct"])
+                    self._data["alert_threshold_pct"] = round(max(0.2, min(20.0, val_f)), 2)
+                except (TypeError, ValueError):
+                    pass
+
+            for bkey in ("night_mode", "alert_enabled"):
+                if bkey in patch:
+                    self._data[bkey] = bool(patch[bkey])
+
+            if "autostart" in patch:
+                want = bool(patch["autostart"])
+                if autostart.set_autostart(want):
+                    self._data["autostart"] = want
+
+            for skey in ("news_include", "news_exclude"):
+                if skey in patch and isinstance(patch[skey], str):
+                    self._data[skey] = patch[skey].strip()[:240]
 
             if "pet_name" in patch and isinstance(patch["pet_name"], str):
                 name = patch["pet_name"].strip().upper()[:12]

@@ -747,7 +747,12 @@ def render_alert_jpg(title: str, body: str, accent_name: str = "blue", ui_lang: 
     tag_text = tr(ui_lang, "alert_tag")
     probe = ImageDraw.Draw(img)
     t_lines = _wrap_text(probe, title.strip() or tag_text, font_title, 204 * scale, 3)
-    b_lines = _wrap_text(probe, body.strip(), font_body, 204 * scale, 5) if body.strip() else []
+    b_lines: list[str] = []
+    if body.strip():
+        for para in body.strip().splitlines():
+            if len(b_lines) >= 5:
+                break
+            b_lines.extend(_wrap_text(probe, para, font_body, 204 * scale, 5 - len(b_lines)))
     tag_w = probe.textbbox((0, 0), tag_text, font=font_tag)[2] + 18 * scale
 
     def draw_card(d: ImageDraw.ImageDraw) -> None:
@@ -878,6 +883,74 @@ def _draw_eyes_2x(
                     d.line((ex - 11, eye_y - 21, ex + 15, eye_y - 13), fill=outline, width=4)
 
 
+def _draw_evolution_accessories_2x(
+    d: ImageDraw.ImageDraw,
+    cx: int,
+    by: int,
+    level: int,
+    mood: str,
+    eye_y: int,
+    outline: tuple[int, int, int, int],
+) -> None:
+    """Эволюция питомца по уровням: LV2 очки трейдера, LV3 золотая цепь, LV5 корона."""
+    gold = (250, 204, 21, 255)
+    gold_hi = (254, 240, 138, 255)
+    gold_dark = (180, 120, 10, 255)
+
+    # LV 3+: Золотая цепь трейдера на шее
+    if level >= 3:
+        chain_pts = [
+            (cx - 32, by + 20),
+            (cx - 22, by + 34),
+            (cx - 8, by + 42),
+            (cx + 8, by + 42),
+            (cx + 22, by + 34),
+            (cx + 32, by + 20),
+        ]
+        for px, py in chain_pts:
+            d.ellipse((px - 7, py - 6, px + 7, py + 6), fill=gold, outline=gold_dark, width=2)
+            d.ellipse((px - 3, py - 3, px + 1, py + 1), fill=gold_hi)
+        # Маленький золотой медальон по центру
+        d.ellipse((cx - 8, by + 39, cx + 8, by + 55), fill=gold, outline=gold_dark, width=2)
+        d.ellipse((cx - 4, by + 43, cx + 2, by + 49), fill=gold_hi)
+
+    # LV 2+: Стильные тёмные очки трейдера (снимаются только во сне)
+    if level >= 2 and mood != "sleep":
+        lens = (18, 24, 38, 242)
+        frame = (245, 196, 40, 255) if level >= 5 else (30, 41, 59, 255)
+        # Дужки и перемычка
+        d.line((cx - 64, eye_y - 2, cx - 44, eye_y - 4), fill=frame, width=4)
+        d.line((cx + 44, eye_y - 4, cx + 64, eye_y - 2), fill=frame, width=4)
+        d.line((cx - 8, eye_y - 4, cx + 8, eye_y - 4), fill=frame, width=5)
+        # Левая и правая линзы с косым бликом
+        for sx in (-1, 1):
+            lx0 = cx + (sx * 28) - 20
+            lx1 = cx + (sx * 28) + 20
+            d.rounded_rectangle((lx0, eye_y - 14, lx1, eye_y + 12), radius=7, fill=lens, outline=frame, width=3)
+            d.line((lx0 + 7, eye_y + 6, lx0 + 18, eye_y - 8), fill=(186, 230, 253, 210), width=4)
+            d.line((lx0 + 17, eye_y + 7, lx0 + 25, eye_y - 3), fill=(186, 230, 253, 150), width=2)
+
+    # LV 5+: Золотая корона с самоцветами на макушке
+    if level >= 5:
+        cy_top = by - 76
+        crown_pts = [
+            (cx - 28, cy_top + 10),
+            (cx - 32, cy_top - 18),
+            (cx - 12, cy_top - 4),
+            (cx, cy_top - 28),
+            (cx + 12, cy_top - 4),
+            (cx + 32, cy_top - 18),
+            (cx + 28, cy_top + 10),
+        ]
+        d.polygon(crown_pts, fill=gold)
+        d.line(crown_pts + [crown_pts[0]], fill=gold_dark, width=4, joint="curve")
+        d.rounded_rectangle((cx - 28, cy_top + 4, cx + 28, cy_top + 14), radius=4, fill=gold_hi, outline=gold_dark, width=3)
+        # Самоцветы: рубин по центру, изумруды по бокам
+        d.ellipse((cx - 5, cy_top - 4, cx + 5, cy_top + 6), fill=(239, 68, 68, 255), outline=outline, width=2)
+        d.ellipse((cx - 21, cy_top, cx - 13, cy_top + 8), fill=(34, 197, 94, 255), outline=outline, width=2)
+        d.ellipse((cx + 13, cy_top, cx + 21, cy_top + 8), fill=(34, 197, 94, 255), outline=outline, width=2)
+
+
 def _draw_chibi_bull_2x(
     base: Image.Image,
     cx: int,
@@ -886,6 +959,7 @@ def _draw_chibi_bull_2x(
     frame_idx: int,
     accent: tuple[int, int, int],
     ui_lang: str = "ru",
+    level: int = 1,
 ) -> Image.Image:
     """Чиби-БЫК трейдер (2× 480×480): золотисто-каштановый, рога, колечко в носу, галстук."""
     phase = math.sin(frame_idx / 6.0 * math.tau)
@@ -989,6 +1063,7 @@ def _draw_chibi_bull_2x(
         # Золотое колечко в носу
         d.arc((cx - 12, by + 4, cx + 12, by + 26), start=330, end=210, fill=(250, 204, 21, 255), width=5)
 
+        _draw_evolution_accessories_2x(d, cx, by, level, mood, by - 28, outline)
         _draw_pet_props_2x(d, cx, by, mood, frame_idx, outline, ui_lang=ui_lang)
 
     return _alpha_layer(base, draw_bull)
@@ -1002,6 +1077,7 @@ def _draw_chibi_bear_2x(
     frame_idx: int,
     accent: tuple[int, int, int],
     ui_lang: str = "ru",
+    level: int = 1,
 ) -> Image.Image:
     """Чиби-МЕДВЕДЬ трейдер (2× 480×480): шоколадный мишка с круглыми ушками и красным галстуком."""
     phase = math.sin(frame_idx / 6.0 * math.tau)
@@ -1079,6 +1155,7 @@ def _draw_chibi_bear_2x(
             d.arc((cx - 14, by + 8, cx, by + 19), start=10, end=170, fill=outline, width=4)
             d.arc((cx, by + 8, cx + 14, by + 19), start=10, end=170, fill=outline, width=4)
 
+        _draw_evolution_accessories_2x(d, cx, by, level, mood, by - 24, outline)
         _draw_pet_props_2x(d, cx, by, mood, frame_idx, outline, ui_lang=ui_lang)
 
     return _alpha_layer(base, draw_bear)
@@ -1235,7 +1312,7 @@ def render_pet_gif(
     draw_fn = _draw_chibi_bull_2x if species == "bull" else _draw_chibi_bear_2x
     frames: list[Image.Image] = []
     for fidx in range(6):
-        frame_hi = draw_fn(bg, cx=w // 2 + 12, cy=252, mood=mood, frame_idx=fidx, accent=accent, ui_lang=ui_lang)
+        frame_hi = draw_fn(bg, cx=w // 2 + 12, cy=252, mood=mood, frame_idx=fidx, accent=accent, ui_lang=ui_lang, level=level)
         frame_rgb = frame_hi.convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
         frames.append(frame_rgb)
 
