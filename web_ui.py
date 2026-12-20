@@ -1,0 +1,597 @@
+"""Локальный веб-пульт управления для SmallTV-Ultra (без сторонних зависимостей)."""
+
+from __future__ import annotations
+
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import threading
+from urllib.parse import urlparse
+
+import config
+
+logger = logging.getLogger("smalltv.web")
+
+HTML_PAGE = r"""<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SmallTV-Ultra • Пульт управления</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --card: rgba(17, 24, 39, 0.82);
+    --card-border: rgba(148, 163, 184, 0.14);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --pink: #f472b6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 12% 0%, rgba(56,189,248,0.14), transparent 40%),
+                radial-gradient(circle at 90% 10%, rgba(34,197,94,0.10), transparent 36%),
+                var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    margin-bottom: 18px; flex-wrap: wrap;
+  }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+  .brand p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+  .status-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--card); border: 1px solid var(--card-border);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  .grid {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .col { display: grid; gap: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: 16px;
+    backdrop-filter: blur(12px);
+  }
+  .card h2 {
+    margin: 0 0 12px; font-size: 14px; font-weight: 700;
+    color: #f8fafc; letter-spacing: 0.01em;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .preview-frame {
+    width: 240px; height: 240px; margin: 0 auto 12px;
+    border-radius: 16px; overflow: hidden;
+    background: #0a0e16; border: 3px solid #1e293b;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.45);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .preview-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .preview-meta { text-align: center; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button {
+    cursor: pointer; border: 1px solid var(--card-border);
+    background: rgba(30, 41, 59, 0.85); color: var(--text);
+    padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  button:hover { background: rgba(51, 65, 85, 0.95); border-color: rgba(148,163,184,0.3); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: rgba(56,189,248,0.18); border-color: rgba(56,189,248,0.5); color: #bae6fd; }
+  button.primary:hover { background: rgba(56,189,248,0.28); }
+  button.active { background: var(--accent); border-color: var(--accent); color: #04121f; }
+  button.green { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
+  button.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fde68a; }
+  button.pink { background: rgba(244,114,182,0.16); border-color: rgba(244,114,182,0.45); color: #fbcfe8; }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  @media (max-width: 600px) { .modes { grid-template-columns: 1fr 1fr; } }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  input, select, textarea {
+    width: 100%; background: rgba(9, 13, 21, 0.85); color: var(--text);
+    border: 1px solid var(--card-border); border-radius: 10px;
+    padding: 8px 10px; font-size: 13px; font-family: inherit;
+  }
+  input[type="range"] { padding: 0; accent-color: var(--accent); }
+  textarea { resize: vertical; min-height: 54px; }
+  .stat { margin-bottom: 9px; }
+  .stat-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .bar { height: 8px; border-radius: 99px; background: rgba(30,41,59,0.9); overflow: hidden; }
+  .bar > span { display: block; height: 100%; border-radius: 99px; transition: width 0.3s ease; }
+  .pet-badge {
+    font-size: 11px; padding: 3px 9px; border-radius: 999px; font-weight: 700;
+    background: rgba(56,189,248,0.16); color: #7dd3fc;
+  }
+  .logs {
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px;
+    background: rgba(5, 8, 15, 0.85); border: 1px solid var(--card-border);
+    border-radius: 10px; padding: 10px; max-height: 190px; overflow-y: auto;
+    line-height: 1.5; color: #cbd5e1;
+  }
+  .toast {
+    position: fixed; bottom: 18px; right: 18px; z-index: 20;
+    background: #0f172a; border: 1px solid rgba(56,189,248,0.5);
+    color: #e0f2fe; padding: 10px 14px; border-radius: 12px;
+    font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none;
+    transform: translateY(10px); transition: all 0.2s ease;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.4);
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .checkbox-line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); margin-top: 6px; }
+  .checkbox-line input { width: auto; }
+  .sub-note { font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>SmallTV-Ultra • Пульт управления</h1>
+      <p id="subtitle">Загрузка статуса…</p>
+    </div>
+    <div class="status-pills">
+      <div class="pill"><span class="dot" id="devDot"></span><span id="devStatus">Устройство…</span></div>
+      <div class="pill" id="spacePill">Память: —</div>
+      <div class="pill" id="moexPill">IMOEX: —</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- Левая колонка: живое превью и быстрые действия -->
+    <div class="col">
+      <section class="card">
+        <h2><span>Экран кубика</span><span class="sub-note" id="previewLabel">—</span></h2>
+        <div class="preview-frame">
+          <img id="previewImg" src="/api/preview" alt="Превью SmallTV-Ultra">
+        </div>
+        <div class="preview-meta" id="previewMeta">Обновляется автоматически</div>
+        <div class="btn-grid">
+          <button class="primary" onclick="trigger('show_news')">Новость сейчас</button>
+          <button class="primary" onclick="trigger('show_chart')">График сейчас</button>
+          <button onclick="trigger('show_board')">Сводка 2×2</button>
+          <button onclick="trigger('show_pet')">Показать питомца</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span>Яркость экрана</span><span id="brtVal">80%</span></h2>
+        <input type="range" id="brtRange" min="5" max="100" step="1" value="80" oninput="brtVal.textContent=this.value+'%'">
+        <div class="btn-row" style="margin-top:10px">
+          <button class="primary" style="flex:1" onclick="applyBrightness()">Применить яркость</button>
+        </div>
+        <div class="checkbox-line">
+          <input type="checkbox" id="nightMode">
+          <label for="nightMode" style="margin:0;color:var(--text)">Ночной режим (00:00–08:00)</label>
+        </div>
+      </section>
+    </div>
+
+    <!-- Правая колонка: режимы, тамагочи, настройки, сообщение, логи -->
+    <div class="col">
+      <section class="card">
+        <h2><span>Режим работы</span><span class="sub-note" id="nextNews">—</span></h2>
+        <div class="modes">
+          <button data-mode="news_moex" onclick="setMode('news_moex')">Новости + MOEX</button>
+          <button data-mode="board" onclick="setMode('board')">Сводка 2×2</button>
+          <button data-mode="pet" onclick="setMode('pet')">Тамагочи</button>
+          <button data-mode="pause" onclick="setMode('pause')">Пауза</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>
+          <span id="petTitle">МОЭКСИК • LV 1</span>
+          <span class="pet-badge" id="petMood">—</span>
+        </h2>
+        <div class="form-grid" style="margin-bottom:8px">
+          <div>
+            <div class="stat">
+              <div class="stat-top"><span>Сытость</span><span id="pHunger">0%</span></div>
+              <div class="bar"><span id="bHunger" style="background:var(--amber);width:0%"></span></div>
+            </div>
+            <div class="stat">
+              <div class="stat-top"><span>Настроение</span><span id="pHappy">0%</span></div>
+              <div class="bar"><span id="bHappy" style="background:var(--pink);width:0%"></span></div>
+            </div>
+          </div>
+          <div>
+            <div class="stat">
+              <div class="stat-top"><span>Энергия</span><span id="pEnergy">0%</span></div>
+              <div class="bar"><span id="bEnergy" style="background:var(--accent);width:0%"></span></div>
+            </div>
+            <div class="stat">
+              <div class="stat-top"><span>Опыт (XP)</span><span id="pXp">0 / 100</span></div>
+              <div class="bar"><span id="bXp" style="background:var(--green);width:0%"></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="btn-grid" style="grid-template-columns: repeat(4, 1fr)">
+          <button class="amber" onclick="petAction('feed')">Покормить</button>
+          <button class="green" onclick="petAction('play')">Поиграть</button>
+          <button class="pink" onclick="petAction('pet')">Погладить</button>
+          <button id="sleepBtn" onclick="petAction('sleep')">Спать</button>
+        </div>
+        <div class="form-grid" style="margin-top:10px">
+          <div>
+            <label for="petChar">Персонаж</label>
+            <select id="petChar" onchange="updatePetStyle()">
+              <option value="auto">Авто (Бык на + / Медведь на −)</option>
+              <option value="bull">Всегда Бык</option>
+              <option value="bear">Всегда Медведь</option>
+            </select>
+          </div>
+          <div>
+            <label for="petSpd">Скорость анимации</label>
+            <select id="petSpd" onchange="updatePetStyle()">
+              <option value="fast">Быстро</option>
+              <option value="normal">Средне</option>
+              <option value="slow">Медленно</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span>Новости и мировые биржи</span></h2>
+        <div class="form-grid">
+          <div>
+            <label for="tickerSel">Биржа и тикер для графика</label>
+            <select id="tickerSel"></select>
+          </div>
+          <div>
+            <label for="boardPreset">Регион «Сводки 2×2»</label>
+            <select id="boardPreset">
+              <option value="moex">Россия (MOEX)</option>
+              <option value="china">Китай / Гонконг (SSE / HKEX)</option>
+              <option value="us">США (S&amp;P 500, NASDAQ, NVDA, AAPL)</option>
+              <option value="crypto">Крипто (Binance 24/7)</option>
+              <option value="global">Мировая сводка (RU + US + CN + BTC)</option>
+            </select>
+          </div>
+          <div>
+            <label for="newsLang">Язык новостей</label>
+            <select id="newsLang">
+              <option value="ru">Русский (Коммерсантъ, Ведомости, Лента)</option>
+              <option value="zh">Китайский / 中文 (新浪财经, 36氪, 华尔街见闻)</option>
+              <option value="en">Английский (CNBC, MarketWatch)</option>
+              <option value="all">Микс (RU + 中文 + EN)</option>
+            </select>
+          </div>
+          <div>
+            <label for="newsInt">Интервал новостей (мин)</label>
+            <input type="number" id="newsInt" min="1" max="180" value="15">
+          </div>
+          <div>
+            <label for="newsDur">Показ новости (сек)</label>
+            <input type="number" id="newsDur" min="8" max="120" value="25">
+          </div>
+          <div>
+            <label for="nightBrt">Ночная яркость (%)</label>
+            <input type="number" id="nightBrt" min="5" max="100" value="18">
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:12px">
+          <button class="primary" onclick="saveSettings()">Сохранить настройки</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span>Отправить сообщение на экран</span></h2>
+        <div class="form-grid">
+          <div>
+            <label for="alertTitle">Заголовок</label>
+            <input id="alertTitle" placeholder="Например: Перерыв!">
+          </div>
+          <div>
+            <label for="alertColor">Акцент</label>
+            <select id="alertColor">
+              <option value="blue">Синий</option>
+              <option value="green">Зелёный</option>
+              <option value="amber">Янтарный</option>
+              <option value="red">Красный</option>
+            </select>
+          </div>
+        </div>
+        <label for="alertBody" style="margin-top:8px">Текст</label>
+        <textarea id="alertBody" placeholder="Короткий текст уведомления…"></textarea>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="primary" onclick="sendAlert()">Отправить на кубик</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span>Журнал событий</span><span class="sub-note" id="lastUpdate">—</span></h2>
+        <div class="logs" id="logs"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let lastPreviewVersion = -1;
+let settingsHydrated = false;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._tt);
+  window._tt = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+async function postJson(url, body) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body || {})
+  });
+  return res.json();
+}
+
+async function setMode(mode) {
+  await postJson('/api/settings', {mode});
+  toast('Режим обновлён');
+  refresh();
+}
+
+async function trigger(action) {
+  const r = await postJson('/api/action', {action});
+  toast(r.message || 'Выполнено');
+  setTimeout(refresh, 400);
+}
+
+async function petAction(action) {
+  const r = await postJson('/api/pet', {action});
+  toast(r.message || 'Готово');
+  setTimeout(refresh, 300);
+}
+
+async function updatePetStyle() {
+  const pet_character = document.getElementById('petChar').value;
+  const pet_speed = document.getElementById('petSpd').value;
+  await postJson('/api/settings', {pet_character, pet_speed});
+  toast('Стиль питомца обновлён');
+  trigger('show_pet');
+}
+
+async function applyBrightness() {
+  const brightness = parseInt(document.getElementById('brtRange').value, 10);
+  const night_mode = document.getElementById('nightMode').checked;
+  const r = await postJson('/api/brightness', {brightness, night_mode});
+  toast(r.ok ? `Яркость ${brightness}% применена` : 'Не удалось изменить яркость');
+  refresh();
+}
+
+async function saveSettings() {
+  const payload = {
+    ticker: document.getElementById('tickerSel').value,
+    board_preset: document.getElementById('boardPreset').value,
+    news_lang: document.getElementById('newsLang').value,
+    news_interval_min: parseInt(document.getElementById('newsInt').value, 10),
+    news_display_sec: parseInt(document.getElementById('newsDur').value, 10),
+    night_brightness: parseInt(document.getElementById('nightBrt').value, 10),
+    night_mode: document.getElementById('nightMode').checked,
+    day_brightness: parseInt(document.getElementById('brtRange').value, 10),
+  };
+  await postJson('/api/settings', payload);
+  toast('Настройки сохранены');
+  refresh();
+}
+
+async function sendAlert() {
+  const title = document.getElementById('alertTitle').value.trim();
+  const body = document.getElementById('alertBody').value.trim();
+  const color = document.getElementById('alertColor').value;
+  if (!title && !body) { toast('Введите текст сообщения'); return; }
+  const r = await postJson('/api/alert', {title, body, color});
+  toast(r.message || 'Отправлено');
+  setTimeout(refresh, 400);
+}
+
+function hydrateSelect(presets, current) {
+  const sel = document.getElementById('tickerSel');
+  if (sel.options.length > 0) return;
+  presets.forEach(p => {
+    const opt = document.createElement('option');
+    opt.value = p.ticker;
+    opt.textContent = `${p.title} — ${p.label}`;
+    sel.appendChild(opt);
+  });
+  sel.value = current;
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/api/status');
+    const s = await res.json();
+
+    document.getElementById('subtitle').textContent = `Устройство: ${s.device_url}`;
+    const dot = document.getElementById('devDot');
+    dot.className = 'dot ' + (s.online ? 'ok' : 'err');
+    document.getElementById('devStatus').textContent = s.online ? 'SmallTV онлайн' : 'Нет связи';
+
+    if (s.space && s.space.free != null) {
+      document.getElementById('spacePill').textContent = `Свободно: ${Math.round(s.space.free / 1024)} КБ`;
+    }
+    if (s.imoex && s.imoex.last != null) {
+      const sg = s.imoex.pct >= 0 ? '+' : '';
+      const mp = document.getElementById('moexPill');
+      mp.textContent = `IMOEX: ${s.imoex.last.toFixed(1)} (${sg}${s.imoex.pct.toFixed(2)}%)`;
+      mp.style.color = s.imoex.pct >= 0 ? '#4ade80' : '#f87171';
+    }
+
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === s.settings.mode);
+    });
+
+    document.getElementById('nextNews').textContent = s.next_news_text || '';
+    hydrateSelect(s.presets, s.settings.ticker);
+
+    if (!settingsHydrated) {
+      document.getElementById('tickerSel').value = s.settings.ticker;
+      document.getElementById('boardPreset').value = s.settings.board_preset || 'moex';
+      document.getElementById('newsLang').value = s.settings.news_lang || 'ru';
+      document.getElementById('newsInt').value = s.settings.news_interval_min;
+      document.getElementById('newsDur').value = s.settings.news_display_sec;
+      document.getElementById('nightBrt').value = s.settings.night_brightness;
+      document.getElementById('nightMode').checked = !!s.settings.night_mode;
+      document.getElementById('brtRange').value = s.settings.brightness;
+      document.getElementById('brtVal').textContent = s.settings.brightness + '%';
+      document.getElementById('petChar').value = s.settings.pet_character || 'auto';
+      document.getElementById('petSpd').value = s.settings.pet_speed || 'fast';
+      settingsHydrated = true;
+    }
+
+    const p = s.pet;
+    document.getElementById('petTitle').textContent = `${p.name} • LV ${p.level}`;
+    document.getElementById('petMood').textContent = p.mood_label;
+    document.getElementById('pHunger').textContent = p.hunger + '%';
+    document.getElementById('bHunger').style.width = p.hunger + '%';
+    document.getElementById('pHappy').textContent = p.happy + '%';
+    document.getElementById('bHappy').style.width = p.happy + '%';
+    document.getElementById('pEnergy').textContent = p.energy + '%';
+    document.getElementById('bEnergy').style.width = p.energy + '%';
+    document.getElementById('pXp').textContent = `${p.xp} / ${p.xp_next}`;
+    document.getElementById('bXp').style.width = Math.min(100, Math.round(p.xp / Math.max(1, p.xp_next) * 100)) + '%';
+    document.getElementById('sleepBtn').textContent = p.sleeping ? 'Разбудить' : 'Спать';
+
+    document.getElementById('previewLabel').textContent = s.preview_label || '—';
+    document.getElementById('previewMeta').textContent = s.preview_meta || '';
+    if (s.preview_version !== lastPreviewVersion) {
+      lastPreviewVersion = s.preview_version;
+      document.getElementById('previewImg').src = '/api/preview?v=' + s.preview_version;
+    }
+
+    document.getElementById('logs').innerHTML = (s.logs || [])
+      .map(line => line.replace(/&/g,'&amp;').replace(/</g,'&lt;'))
+      .join('<br>');
+    document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString('ru-RU');
+  } catch (e) {}
+}
+
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>
+"""
+
+
+def start_web_server(controller, host: str = config.WEB_HOST, port: int = config.WEB_PORT) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args) -> None:
+            return  # Не засоряем консоль HTTP-опросами превью
+
+        def _send_json(self, payload: dict, status: int = 200) -> None:
+            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _read_json(self) -> dict:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0:
+                return {}
+            try:
+                return json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                return {}
+
+        def do_GET(self) -> None:
+            path = urlparse(self.path).path
+            if path in ("/", "/index.html"):
+                body = HTML_PAGE.encode("utf-8")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+
+            if path == "/api/status":
+                self._send_json(controller.get_status())
+                return
+
+            if path == "/api/preview":
+                raw, mime = controller.get_preview()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", mime)
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+
+            self._send_json({"error": "Not found"}, status=404)
+
+        def do_POST(self) -> None:
+            path = urlparse(self.path).path
+            data = self._read_json()
+
+            if path == "/api/settings":
+                updated = controller.update_settings(data)
+                self._send_json({"ok": True, "settings": updated})
+                return
+
+            if path == "/api/action":
+                action = str(data.get("action", ""))
+                msg = controller.enqueue_action(action)
+                self._send_json({"ok": True, "message": msg})
+                return
+
+            if path == "/api/pet":
+                action = str(data.get("action", ""))
+                snap = controller.pet_interact(action)
+                self._send_json({"ok": True, "pet": snap, "message": snap.get("mood_label", "Готово")})
+                return
+
+            if path == "/api/brightness":
+                ok = controller.apply_brightness(
+                    int(data.get("brightness", 80)),
+                    night_mode=data.get("night_mode"),
+                )
+                self._send_json({"ok": ok})
+                return
+
+            if path == "/api/alert":
+                title = str(data.get("title", ""))[:60]
+                body = str(data.get("body", ""))[:180]
+                color = str(data.get("color", "blue"))
+                msg = controller.enqueue_alert(title, body, color)
+                self._send_json({"ok": True, "message": msg})
+                return
+
+            self._send_json({"error": "Not found"}, status=404)
+
+    server = ThreadingHTTPServer((host, port), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    logger.info("Веб-пульт запущен: http://%s:%d", host, port)
+    return server

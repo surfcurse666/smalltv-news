@@ -1,0 +1,141 @@
+"""Потокобезопасное хранилище пользовательских настроек (settings.json)."""
+
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from typing import Any
+
+import config
+
+SETTINGS_FILE = Path(__file__).parent / "settings.json"
+
+DEFAULTS: dict[str, Any] = {
+    "mode": config.DEFAULT_MODE,                  # news_moex | board | pet | pause
+    "ticker": config.MOEX_TICKER,
+    "ticker_title": config.MOEX_DISPLAY_TITLE,
+    "ticker_type": config.MOEX_ASSET_TYPE,
+    "ticker_source": config.MOEX_SOURCE,          # moex | yahoo | binance
+    "ticker_exchange": config.MOEX_EXCHANGE,
+    "board_preset": "moex",                       # moex | china | us | crypto | global
+    "news_lang": config.DEFAULT_NEWS_LANG,        # ru | zh | en | all
+    "news_interval_min": max(1, config.NEWS_INTERVAL_SEC // 60),
+    "news_display_sec": config.NEWS_DISPLAY_SEC,
+    "chart_refresh_sec": config.CHART_REFRESH_SEC,
+    "night_mode": config.NIGHT_MODE_ENABLED,
+    "night_start_hour": config.NIGHT_START_HOUR,
+    "night_end_hour": config.NIGHT_END_HOUR,
+    "day_brightness": config.DAY_BRIGHTNESS,
+    "night_brightness": config.NIGHT_BRIGHTNESS,
+    "brightness": config.DAY_BRIGHTNESS,
+    "pet_name": config.PET_NAME,
+    "pet_character": "auto",        # auto (Бык на + / Медведь на -) | bull | bear
+    "pet_speed": "fast",            # slow | normal | fast
+}
+
+VALID_MODES = {"news_moex", "board", "pet", "pause"}
+
+
+class SettingsStore:
+    def __init__(self, path: Path = SETTINGS_FILE) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._data: dict[str, Any] = dict(DEFAULTS)
+        self.load()
+
+    def load(self) -> None:
+        with self._lock:
+            if not self.path.exists():
+                return
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    for key in DEFAULTS:
+                        if key in raw:
+                            self._data[key] = raw[key]
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    def save(self) -> None:
+        try:
+            self.path.write_text(
+                json.dumps(self._data, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def get_all(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._data)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        with self._lock:
+            return self._data.get(key, default)
+
+    def update(self, patch: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            if "mode" in patch and patch["mode"] in VALID_MODES:
+                self._data["mode"] = patch["mode"]
+
+            if "ticker" in patch and isinstance(patch["ticker"], str):
+                code = patch["ticker"].strip()
+                preset = next(
+                    (p for p in config.TICKER_PRESETS if p["ticker"].upper() == code.upper()),
+                    None,
+                )
+                if preset:
+                    self._data["ticker"] = preset["ticker"]
+                    self._data["ticker_title"] = preset["title"]
+                    self._data["ticker_type"] = preset["type"]
+                    self._data["ticker_source"] = preset.get("source", "moex")
+                    self._data["ticker_exchange"] = preset.get("exchange", "MOEX")
+                elif code:
+                    self._data["ticker"] = code.upper()
+                    self._data["ticker_title"] = str(patch.get("ticker_title") or code.upper())[:12]
+                    t_type = str(patch.get("ticker_type") or "share")
+                    self._data["ticker_type"] = t_type if t_type in ("index", "share", "currency", "crypto") else "share"
+                    src = str(patch.get("ticker_source") or "moex")
+                    self._data["ticker_source"] = src if src in ("moex", "yahoo", "binance") else "moex"
+                    self._data["ticker_exchange"] = str(patch.get("ticker_exchange") or src.upper())[:10]
+
+            if "board_preset" in patch and patch["board_preset"] in config.BOARD_PRESETS:
+                self._data["board_preset"] = patch["board_preset"]
+
+            if "news_lang" in patch and patch["news_lang"] in ("ru", "zh", "en", "all"):
+                self._data["news_lang"] = patch["news_lang"]
+
+            for key, lo, hi in (
+                ("news_interval_min", 1, 180),
+                ("news_display_sec", 8, 120),
+                ("chart_refresh_sec", 60, 3600),
+                ("night_start_hour", 0, 23),
+                ("night_end_hour", 0, 23),
+                ("day_brightness", 5, 100),
+                ("night_brightness", 5, 100),
+                ("brightness", 5, 100),
+            ):
+                if key in patch:
+                    try:
+                        val = int(patch[key])
+                        self._data[key] = max(lo, min(hi, val))
+                    except (TypeError, ValueError):
+                        pass
+
+            if "night_mode" in patch:
+                self._data["night_mode"] = bool(patch["night_mode"])
+
+            if "pet_name" in patch and isinstance(patch["pet_name"], str):
+                name = patch["pet_name"].strip().upper()[:12]
+                if name:
+                    self._data["pet_name"] = name
+
+            if "pet_character" in patch and patch["pet_character"] in ("auto", "bull", "bear"):
+                self._data["pet_character"] = patch["pet_character"]
+
+            if "pet_speed" in patch and patch["pet_speed"] in ("slow", "normal", "fast"):
+                self._data["pet_speed"] = patch["pet_speed"]
+
+            self.save()
+            return dict(self._data)
