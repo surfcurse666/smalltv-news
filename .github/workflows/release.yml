@@ -29,7 +29,7 @@ jobs:
 
       - name: Build SmallTV-News.exe
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name "SmallTV-News" --icon "assets\app_icon.ico" --collect-all webview --hidden-import pystray._win32 desktop_app.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name "SmallTV-News" --icon "assets\app_icon.ico" --collect-all webview --hidden-import pystray._win32 --hidden-import weather_mc desktop_app.py
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

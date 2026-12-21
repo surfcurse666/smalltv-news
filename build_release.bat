@@ -27,6 +27,7 @@ echo [*] Собираю релиз dist\SmallTV-News.exe ...
     --icon "assets\app_icon.ico" ^
     --collect-all webview ^
     --hidden-import pystray._win32 ^
+    --hidden-import weather_mc ^
     --hidden-import PIL._tkinter_finder ^
     desktop_app.py
 
