@@ -47,7 +47,7 @@ DEFAULTS: dict[str, Any] = {
     "autostart": False,
 }
 
-VALID_MODES = {"news_moex", "carousel", "weather", "board", "pet", "pause"}
+VALID_MODES = {"news_moex", "carousel", "weather", "radar", "board", "pet", "pause"}
 
 
 class SettingsStore:

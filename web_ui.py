@@ -250,10 +250,11 @@ HTML_PAGE = r"""<!doctype html>
         <div class="preview-caption" id="previewMeta">—</div>
         <div class="quick-grid">
           <button class="green" data-i18n="btnWeatherNow" onclick="trigger('show_weather')">⛏ Погода MC</button>
+          <button class="primary" data-i18n="btnRadarNow" onclick="trigger('show_radar')">📡 Радар</button>
           <button class="primary" data-i18n="btnChartNow" onclick="trigger('show_chart')">📈 График</button>
           <button class="primary" data-i18n="btnNewsNow" onclick="trigger('show_news')">📰 Новость</button>
           <button data-i18n="btnBoardNow" onclick="trigger('show_board')">📊 Сводка 2×2</button>
-          <button style="grid-column: 1 / -1" data-i18n="btnPetNow" onclick="trigger('show_pet')">🐂 Показать питомца</button>
+          <button data-i18n="btnPetNow" onclick="trigger('show_pet')">🐂 Питомец</button>
         </div>
       </section>
 
@@ -289,7 +290,11 @@ HTML_PAGE = r"""<!doctype html>
           <div class="modes">
             <button class="mode-btn" data-mode="weather" onclick="setMode('weather')">
               <span data-i18n="modeWeather">⛏ Погода Minecraft</span>
-              <small data-i18n="modeWeatherSub">Биомы, радар, HUD 6ч</small>
+              <small data-i18n="modeWeatherSub">6 биомов, свет, хотбар</small>
+            </button>
+            <button class="mode-btn" data-mode="radar" onclick="setMode('radar')">
+              <span data-i18n="modeRadar">📡 Радар осадков</span>
+              <small data-i18n="modeRadarSub">Карта города и фронты</small>
             </button>
             <button class="mode-btn" data-mode="news_moex" onclick="setMode('news_moex')">
               <span data-i18n="modeNewsChart">📈 Новости + Биржа</span>
@@ -307,7 +312,7 @@ HTML_PAGE = r"""<!doctype html>
               <span data-i18n="modePet">🐂 Тамагочи</span>
               <small data-i18n="modePetSub">Бык и Медведь живьём</small>
             </button>
-            <button class="mode-btn" data-mode="pause" onclick="setMode('pause')">
+            <button class="mode-btn" data-mode="pause" onclick="setMode('pause')" style="grid-column: 1 / -1">
               <span data-i18n="modePause">⏸ Пауза</span>
               <small data-i18n="modePauseSub">Удерживать текущий кадр</small>
             </button>
@@ -521,11 +526,12 @@ const I18N = {
     brandTitle: 'SmallTV-Ultra • Центр управления',
     online: 'Кубик онлайн', offline: 'Нет связи',
     tabOverview: 'Режимы и Экран', tabFeeds: 'Погода, Биржи, Новости', tabPet: 'Тамагочи', tabSystem: 'Кубик и Журнал',
-    cardScreen: 'Экран кубика', btnWeatherNow: '⛏ Погода MC', btnChartNow: '📈 График',
-    btnNewsNow: '📰 Новость', btnBoardNow: '📊 Сводка 2×2', btnPetNow: '🐂 Показать питомца',
+    cardScreen: 'Экран кубика', btnWeatherNow: '⛏ Погода MC', btnRadarNow: '📡 Радар', btnChartNow: '📈 График',
+    btnNewsNow: '📰 Новость', btnBoardNow: '📊 Сводка 2×2', btnPetNow: '🐂 Питомец',
     cardBrightness: 'Яркость экрана', lblNightMode: 'Ночной режим (00:00–08:00)', lblAutostart: 'Автозапуск с Windows (в трей)',
     cardMode: 'Активный режим работы',
-    modeWeather: '⛏ Погода Minecraft', modeWeatherSub: 'Биомы, радар, HUD 6ч',
+    modeWeather: '⛏ Погода Minecraft', modeWeatherSub: '6 биомов, свет, хотбар',
+    modeRadar: '📡 Радар осадков', modeRadarSub: 'Карта города и фронты',
     modeNewsChart: '📈 Новости + Биржа', modeNewsChartSub: 'График и выжимки RSS',
     modeCarousel: '🔄 Карусель', modeCarouselSub: 'Все экраны по кругу',
     modeBoard: '📊 Сводка 2×2', modeBoardSub: '4 индекса на экране',
@@ -555,11 +561,12 @@ const I18N = {
     brandTitle: 'SmallTV-Ultra • Control Center',
     online: 'Cube Online', offline: 'Offline',
     tabOverview: 'Modes & Screen', tabFeeds: 'Weather, Markets, News', tabPet: 'Tamagotchi', tabSystem: 'Device & Logs',
-    cardScreen: 'Cube Screen', btnWeatherNow: '⛏ MC Weather', btnChartNow: '📈 Chart',
-    btnNewsNow: '📰 News', btnBoardNow: '📊 2×2 Board', btnPetNow: '🐂 Show Pet',
+    cardScreen: 'Cube Screen', btnWeatherNow: '⛏ MC Weather', btnRadarNow: '📡 Radar', btnChartNow: '📈 Chart',
+    btnNewsNow: '📰 News', btnBoardNow: '📊 2×2 Board', btnPetNow: '🐂 Pet',
     cardBrightness: 'Screen Brightness', lblNightMode: 'Night mode (00:00–08:00)', lblAutostart: 'Start with Windows (tray)',
     cardMode: 'Active Display Mode',
-    modeWeather: '⛏ Minecraft Weather', modeWeatherSub: 'Biomes, radar & 6h HUD',
+    modeWeather: '⛏ Minecraft Weather', modeWeatherSub: '6 biomes, daylight & HUD',
+    modeRadar: '📡 Precip Radar', modeRadarSub: 'Live city map & fronts',
     modeNewsChart: '📈 News + Chart', modeNewsChartSub: 'Live market & RSS',
     modeCarousel: '🔄 Carousel', modeCarouselSub: 'Rotate all screens',
     modeBoard: '📊 2×2 Board', modeBoardSub: '4 tickers overview',
@@ -589,11 +596,12 @@ const I18N = {
     brandTitle: 'SmallTV-Ultra • 控制中心',
     online: '设备在线', offline: '连接断开',
     tabOverview: '模式与屏幕', tabFeeds: '天气 / 股市 / 新闻', tabPet: '电子宠物', tabSystem: '设备与日志',
-    cardScreen: '实时屏幕预览', btnWeatherNow: '⛏ MC 天气雷达', btnChartNow: '📈 实时行情',
-    btnNewsNow: '📰 财经快讯', btnBoardNow: '📊 2×2 看板', btnPetNow: '🐂 显示宠物',
+    cardScreen: '实时屏幕预览', btnWeatherNow: '⛏ MC 天气', btnRadarNow: '📡 降水雷达', btnChartNow: '📈 实时行情',
+    btnNewsNow: '📰 财经快讯', btnBoardNow: '📊 2×2 看板', btnPetNow: '🐂 宠物',
     cardBrightness: '屏幕亮度', lblNightMode: '夜间自动调暗 (00:00–08:00)', lblAutostart: '开机自启（最小化到托盘）',
     cardMode: '运行模式',
-    modeWeather: '⛏ MC 像素天气', modeWeatherSub: '生态群系 + 降水雷达',
+    modeWeather: '⛏ MC 像素天气', modeWeatherSub: '6种生态群系 + 日照条',
+    modeRadar: '📡 实景降水雷达', modeRadarSub: '城市地图 + 降雨云团',
     modeNewsChart: '📈 新闻 + 行情', modeNewsChartSub: '走势与新闻轮播',
     modeCarousel: '🔄 全景轮播', modeCarouselSub: '自动循环全部画面',
     modeBoard: '📊 2×2 看板', modeBoardSub: '四宫格全球指数',

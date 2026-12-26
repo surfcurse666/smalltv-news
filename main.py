@@ -24,6 +24,7 @@ from renderer import (
     render_moex_jpg,
     render_news_gif,
     render_pet_gif,
+    render_radar_gif,
     render_weather_gif,
 )
 from settings_store import SettingsStore
@@ -162,6 +163,8 @@ class AppController:
     def _target_kind_for_mode(self, mode: str) -> str | None:
         if mode == "weather":
             return "weather"
+        if mode == "radar":
+            return "radar"
         if mode == "board":
             return "board"
         if mode == "pet":
@@ -169,7 +172,7 @@ class AppController:
         if mode == "news_moex":
             return "chart"
         if mode == "carousel":
-            steps = ("weather", "chart", "board", "pet", "news")
+            steps = ("weather", "radar", "chart", "board", "pet", "news")
             return steps[self._carousel_idx % len(steps)]
         return None
 
@@ -198,6 +201,7 @@ class AppController:
 
         if updated.get("weather_city") != prev_city:
             self._cmd_queue.put(("refresh_weather", {"activate": updated.get("mode") == "weather"}))
+            self._cmd_queue.put(("refresh_radar", {"activate": updated.get("mode") == "radar"}))
 
         if updated.get("ticker") != prev_ticker:
             self._market_info = None
@@ -252,6 +256,7 @@ class AppController:
         action_to_kind = {
             "show_news": ("news", "act_news", int(s.get("news_display_sec", 25))),
             "show_weather": ("weather", "act_weather", 45),
+            "show_radar": ("radar", "act_radar", 45),
             "show_chart": ("chart", "act_chart", 45),
             "show_board": ("board", "act_board", 45),
             "show_pet": ("pet", "act_pet", 45),
@@ -366,6 +371,25 @@ class AppController:
             mime="image/gif",
             label=f"{tr(ui_lang, 'lbl_weather')} • {data.city}",
             meta=f"{data.temp_c:+.0f}°C • {data.condition_text} • AQI {data.aqi or '—'}",
+            loop=True,
+        )
+
+    def build_radar_scene(self) -> PreparedScene | None:
+        s = self.settings.get_all()
+        city = str(s.get("weather_city", config.DEFAULT_WEATHER_CITY)).strip() or config.DEFAULT_WEATHER_CITY
+        ui_lang = str(s.get("ui_lang", "ru"))
+        data = fetch_weather(city, ui_lang=ui_lang)
+        if not data:
+            logger.warning("Радар для «%s» не получен", city)
+            return None
+        gif_bytes = render_radar_gif(data, ui_lang=ui_lang)
+        max_p = max(data.next_hours_prob) if data.next_hours_prob else 0
+        return build_prepared_scene(
+            kind="radar",
+            media_bytes=gif_bytes,
+            mime="image/gif",
+            label=f"{tr(ui_lang, 'lbl_radar')} • {data.city}",
+            meta=f"{max_p}% • {data.precipitation_mm:.1f} мм",
             loop=True,
         )
 
@@ -675,6 +699,13 @@ class AppController:
                         self._activate_scene(sc, hold_sec=hold)
                     else:
                         self._store_scene(sc)
+            elif cmd in ("show_radar", "refresh_radar"):
+                sc = self.build_radar_scene()
+                if sc:
+                    if cmd == "show_radar" or activate:
+                        self._activate_scene(sc, hold_sec=hold)
+                    else:
+                        self._store_scene(sc)
             elif cmd in ("show_chart", "refresh_chart"):
                 sc = self.build_chart_scene(check_alert=(cmd == "refresh_chart"))
                 if sc:
@@ -703,6 +734,7 @@ class AppController:
                 cur_kind = self._target_kind_for_mode(str(self.settings.get("mode", "news_moex")))
                 for kind, builder in (
                     ("weather", self.build_weather_scene),
+                    ("radar", self.build_radar_scene),
                     ("chart", lambda: self.build_chart_scene(check_alert=False)),
                     ("pet", lambda: self.build_pet_scene(fetch_quote=False)),
                     ("board", self.build_board_scene),
@@ -730,6 +762,7 @@ class AppController:
             self._stream_thread.start()
 
         last_weather_at = 0.0
+        last_radar_at = 0.0
         last_chart_at = 0.0
         last_board_at = 0.0
         last_pet_at = 0.0
@@ -738,7 +771,7 @@ class AppController:
         self._next_news_at = time.monotonic() + (15.0 if init_mode == "news_moex" else 60.0)
         self._next_carousel_at = time.monotonic()
 
-        carousel_steps = ("weather", "chart", "board", "pet", "news")
+        carousel_steps = ("weather", "radar", "chart", "board", "pet", "news")
 
         while not self._stop_event.is_set():
             self._data_wakeup.clear()
@@ -757,6 +790,13 @@ class AppController:
                         if sc:
                             self._store_scene(sc, activate_if_kind="weather")
                         last_weather_at = time.monotonic()
+
+                elif mode == "radar":
+                    if "radar" not in self._scenes or (now - last_radar_at) >= max(refresh_every, 300):
+                        sc = self.build_radar_scene()
+                        if sc:
+                            self._store_scene(sc, activate_if_kind="radar")
+                        last_radar_at = time.monotonic()
 
                 elif mode == "news_moex":
                     if "chart" not in self._scenes or (now - last_chart_at) >= refresh_every:
@@ -798,6 +838,12 @@ class AppController:
                             sc = self.build_weather_scene() if (now - last_weather_at > 240 or "weather" not in self._scenes) else self._scenes["weather"]
                             if sc:
                                 last_weather_at = time.monotonic()
+                                self._activate_scene(sc)
+                            self._next_carousel_at = time.monotonic() + step_sec
+                        elif step == "radar":
+                            sc = self.build_radar_scene() if (now - last_radar_at > 240 or "radar" not in self._scenes) else self._scenes["radar"]
+                            if sc:
+                                last_radar_at = time.monotonic()
                                 self._activate_scene(sc)
                             self._next_carousel_at = time.monotonic() + step_sec
                         elif step == "chart":

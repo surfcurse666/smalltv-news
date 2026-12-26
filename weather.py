@@ -34,6 +34,12 @@ class WeatherData:
     updated_at: str
     next_hours_temp: list[float] | None = None
     next_hours_cats: list[str] | None = None
+    lat: float = 55.0084
+    lon: float = 82.9357
+    sunrise: str = "08:30"
+    sunset: str = "16:30"
+    daylight_pct: int = 50
+    daylight_label: str = "08:00"
 
 
 WMO_CONDITIONS: dict[str, dict[str, str]] = {
@@ -112,6 +118,7 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
                 "longitude": lon,
                 "current": "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m",
                 "hourly": "temperature_2m,precipitation_probability,precipitation,weather_code",
+                "daily": "sunrise,sunset",
                 "forecast_days": 2,
                 "timezone": "auto",
                 "wind_speed_unit": "ms",
@@ -175,6 +182,38 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
     except Exception:
         pass
 
+    # Расчёт прогресса и длительности светового дня по реальным sunrise/sunset
+    daily = data.get("daily") or {}
+    sr_list = daily.get("sunrise") or []
+    ss_list = daily.get("sunset") or []
+    sunrise_str = str(sr_list[0])[11:16] if sr_list else "07:30"
+    sunset_str = str(ss_list[0])[11:16] if ss_list else "18:30"
+    daylight_pct = 50
+    daylight_label = "10:00"
+    try:
+        sr_h, sr_m = map(int, sunrise_str.split(":"))
+        ss_h, ss_m = map(int, sunset_str.split(":"))
+        sr_min = sr_h * 60 + sr_m
+        ss_min = ss_h * 60 + ss_m
+        dur_min = max(60, ss_min - sr_min)
+        daylight_label = f"{dur_min // 60:02d}:{dur_min % 60:02d}"
+        cur_hm = str(cur.get("time", ""))[11:16]
+        if len(cur_hm) == 5:
+            ch, cm = map(int, cur_hm.split(":"))
+            now_min = ch * 60 + cm
+        else:
+            now_dt = datetime.now()
+            now_min = now_dt.hour * 60 + now_dt.minute
+        if sr_min <= now_min <= ss_min:
+            daylight_pct = int(round((now_min - sr_min) * 100.0 / dur_min))
+        else:
+            night_dur = max(60, 1440 - dur_min)
+            elapsed_night = (now_min - ss_min) if now_min > ss_min else (1440 - ss_min + now_min)
+            daylight_pct = int(round(elapsed_night * 100.0 / night_dur))
+        daylight_pct = max(4, min(96, daylight_pct))
+    except Exception:
+        pass
+
     return WeatherData(
         city=display_city,
         temp_c=float(cur.get("temperature_2m", 0.0)),
@@ -194,6 +233,12 @@ def fetch_weather(city: str = "Новосибирск", ui_lang: str = "ru") -> 
         updated_at=datetime.now().strftime("%H:%M"),
         next_hours_temp=temps or [float(cur.get("temperature_2m", 0.0))] * 6,
         next_hours_cats=cats or [cat] * 6,
+        lat=lat,
+        lon=lon,
+        sunrise=sunrise_str,
+        sunset=sunset_str,
+        daylight_pct=daylight_pct,
+        daylight_label=daylight_label,
     )
 
 
