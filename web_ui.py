@@ -256,6 +256,24 @@ HTML_PAGE = r"""<!doctype html>
   }
   .chip:hover { color: var(--text); border-color: var(--border-hi); }
 
+  /* News Feeds Manager */
+  .feed-list { display: grid; gap: 6px; margin-top: 8px; }
+  .feed-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 9px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 9px; font-size: 12px;
+  }
+  .feed-row.dim { opacity: 0.48; }
+  .feed-row input[type="checkbox"] { width: auto; flex-shrink: 0; }
+  .feed-badge {
+    font-family: var(--mono); font-size: 10px; font-weight: 700; text-transform: uppercase;
+    padding: 1px 5px; border-radius: 5px; background: var(--surface-2); color: var(--accent); flex-shrink: 0;
+  }
+  .feed-meta { min-width: 0; flex: 1; }
+  .feed-name { font-weight: 700; color: var(--text); }
+  .feed-url { font-family: var(--mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .add-feed-grid { display: grid; grid-template-columns: 140px 1fr 74px auto auto; gap: 6px; margin-top: 10px; }
+  @media (max-width: 720px) { .add-feed-grid { grid-template-columns: 1fr 1fr; } }
+
   /* Pet Lab */
   .stat { margin-bottom: 8px; }
   .stat-top { display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 3px; }
@@ -570,10 +588,10 @@ HTML_PAGE = r"""<!doctype html>
           <div class="form-grid">
             <div>
               <label for="newsLang">Язык и лента новостей</label>
-              <select id="newsLang" onchange="markDirty()">
-                <option value="ru">Русский (Коммерсантъ, Ведомости, Лента)</option>
-                <option value="zh">中文 (新浪财经, 新浪国际, 华尔街见闻)</option>
-                <option value="en">English (CNBC, MarketWatch)</option>
+              <select id="newsLang" onchange="markDirty(); renderNewsFeeds();">
+                <option value="ru">Русский (RU)</option>
+                <option value="zh">中文 (Китайский)</option>
+                <option value="en">English (EN)</option>
                 <option value="all">Mix (RU + 中文 + EN)</option>
               </select>
             </div>
@@ -598,6 +616,31 @@ HTML_PAGE = r"""<!doctype html>
             <span class="chip" onclick="applyNewsPreset('', 'политика, выборы, спорт, шоу')">Без политики</span>
             <span class="chip" onclick="applyNewsPreset('', '')">Сбросить</span>
           </div>
+
+          <!-- МЕНЕДЖЕР ИСТОЧНИКОВ RSS / ATOM -->
+          <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <label style="margin:0;color:var(--text);font-weight:700">Активные RSS / Atom источники</label>
+              <span class="sub" id="feedsCountNote">—</span>
+            </div>
+            <div class="feed-list" id="builtinFeedsList"></div>
+            <div class="feed-list" id="customFeedsList"></div>
+
+            <label style="margin-top:12px">Добавить свой RSS / Atom источник</label>
+            <div class="add-feed-grid">
+              <input id="newFeedName" placeholder="Название (РБК)">
+              <input id="newFeedUrl" placeholder="https://example.com/rss.xml">
+              <select id="newFeedLang">
+                <option value="ru">RU</option>
+                <option value="en">EN</option>
+                <option value="zh">ZH</option>
+              </select>
+              <button class="sm" onclick="testNewFeedUrl()">🔍 Тест</button>
+              <button class="sm primary" onclick="addCustomFeed()">➕ Добавить</button>
+            </div>
+            <div class="chip-row" id="feedSuggestionsRow"></div>
+          </div>
+
           <div class="test-out" id="test-news"></div>
         </section>
       </div>
@@ -782,6 +825,10 @@ let rawLogs = [];
 let logLevel = 'ALL';
 let carouselOrder = ['weather', 'radar', 'chart', 'board', 'pet', 'news'];
 let carouselDisabled = new Set();
+let builtinNewsFeeds = [];
+let newsFeedSuggestions = [];
+let newsDisabledFeeds = new Set();
+let newsCustomFeeds = [];
 let dragSrcKind = null;
 let alertPreviewTimer = null;
 
@@ -934,6 +981,130 @@ async function testSource(src) {
   box.textContent = `${r.ok ? '✓ OK' : '✕ ERR'} (${r.ms} мс) — ${r.detail}`;
 }
 
+function renderNewsFeeds() {
+  const selLang = document.getElementById('newsLang').value || 'ru';
+  const bBox = document.getElementById('builtinFeedsList');
+  const cBox = document.getElementById('customFeedsList');
+  const sRow = document.getElementById('feedSuggestionsRow');
+  if (!bBox || !cBox) return;
+
+  let activeCount = 0;
+  bBox.innerHTML = '';
+  builtinNewsFeeds.forEach(f => {
+    if (selLang !== 'all' && f.lang !== selLang) return;
+    const on = !newsDisabledFeeds.has(f.id);
+    if (on) activeCount++;
+    const row = document.createElement('div');
+    row.className = 'feed-row' + (on ? '' : ' dim');
+    row.innerHTML = `
+      <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleBuiltinFeed('${f.id.replace(/'/g,"\\'")}', this.checked)">
+      <span class="feed-badge">${f.lang}</span>
+      <div class="feed-meta">
+        <div class="feed-name">${f.name}</div>
+        <div class="feed-url">${f.url}</div>
+      </div>
+      <span class="sub">встроен</span>
+    `;
+    bBox.appendChild(row);
+  });
+
+  cBox.innerHTML = '';
+  newsCustomFeeds.forEach((f, idx) => {
+    const matchLang = (selLang === 'all' || f.lang === selLang);
+    const on = f.enabled !== false;
+    if (on && matchLang) activeCount++;
+    const row = document.createElement('div');
+    row.className = 'feed-row' + (on && matchLang ? '' : ' dim');
+    row.innerHTML = `
+      <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleCustomFeed(${idx}, this.checked)">
+      <span class="feed-badge">${f.lang}</span>
+      <div class="feed-meta">
+        <div class="feed-name">${(f.name||'RSS').replace(/</g,'&lt;')}</div>
+        <div class="feed-url">${(f.url||'').replace(/</g,'&lt;')}</div>
+      </div>
+      <button class="sm" title="Проверить ленту" onclick="testCustomFeedIdx(${idx})">🔍</button>
+      <button class="sm danger" title="Удалить" onclick="removeCustomFeed(${idx})">🗑</button>
+    `;
+    cBox.appendChild(row);
+  });
+
+  document.getElementById('feedsCountNote').textContent = `Активно для «${selLang.toUpperCase()}»: ${activeCount}`;
+
+  if (sRow && newsFeedSuggestions.length) {
+    sRow.innerHTML = '<span class="sub" style="align-self:center">Быстро добавить:</span>' +
+      newsFeedSuggestions.map((s, i) => `<span class="chip" onclick="addSuggestedFeed(${i})">+ ${s.name} (${s.lang.toUpperCase()})</span>`).join('');
+  }
+}
+
+function toggleBuiltinFeed(id, enabled) {
+  if (enabled) newsDisabledFeeds.delete(id); else newsDisabledFeeds.add(id);
+  markDirty();
+  renderNewsFeeds();
+}
+
+function toggleCustomFeed(idx, enabled) {
+  if (newsCustomFeeds[idx]) {
+    newsCustomFeeds[idx].enabled = enabled;
+    markDirty();
+    renderNewsFeeds();
+  }
+}
+
+function removeCustomFeed(idx) {
+  newsCustomFeeds.splice(idx, 1);
+  markDirty();
+  renderNewsFeeds();
+}
+
+function addCustomFeed() {
+  const name = document.getElementById('newFeedName').value.trim();
+  const url = document.getElementById('newFeedUrl').value.trim();
+  const lang = document.getElementById('newFeedLang').value;
+  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    toast('Укажите корректный URL (https://...)');
+    return;
+  }
+  newsCustomFeeds.push({name: name || 'My RSS', url, lang, enabled: true});
+  document.getElementById('newFeedName').value = '';
+  document.getElementById('newFeedUrl').value = '';
+  markDirty();
+  renderNewsFeeds();
+  toast('Источник добавлен (нажмите Сохранить)');
+}
+
+function addSuggestedFeed(idx) {
+  const s = newsFeedSuggestions[idx];
+  if (!s) return;
+  if (newsCustomFeeds.some(f => f.url === s.url)) {
+    toast(`${s.name} уже добавлен`);
+    return;
+  }
+  newsCustomFeeds.push({name: s.name, url: s.url, lang: s.lang, enabled: true});
+  markDirty();
+  renderNewsFeeds();
+  toast(`Добавлен ${s.name} (нажмите Сохранить)`);
+}
+
+async function testFeedDirect(name, url, lang) {
+  const box = document.getElementById('test-news');
+  box.className = 'test-out show';
+  box.textContent = `Проверяю ${name || url}…`;
+  const r = await postJson('/api/test_feed', {name, url, lang});
+  box.className = 'test-out show ' + (r.ok ? 'ok' : 'err');
+  box.textContent = `${r.ok ? '✓ OK' : '✕ ERR'} (${r.ms} мс) — ${r.detail}`;
+}
+
+function testNewFeedUrl() {
+  const url = document.getElementById('newFeedUrl').value.trim();
+  if (!url.startsWith('http')) { toast('Введите URL RSS-ленты'); return; }
+  testFeedDirect(document.getElementById('newFeedName').value.trim() || 'RSS', url, document.getElementById('newFeedLang').value);
+}
+
+function testCustomFeedIdx(idx) {
+  const f = newsCustomFeeds[idx];
+  if (f) testFeedDirect(f.name, f.url, f.lang);
+}
+
 async function saveSettings() {
   const payload = {
     device_url: document.getElementById('deviceUrl').value.trim(),
@@ -957,6 +1128,8 @@ async function saveSettings() {
     alert_enabled: document.getElementById('alertEnabled').checked,
     news_include: document.getElementById('newsInc').value,
     news_exclude: document.getElementById('newsExc').value,
+    news_disabled_feeds: Array.from(newsDisabledFeeds),
+    news_custom_feeds: newsCustomFeeds,
   };
   await postJson('/api/settings', payload);
   clearDirty();
@@ -1145,6 +1318,11 @@ async function refresh() {
       document.getElementById('petSpd').value = s.settings.pet_speed || 'fast';
       if (Array.isArray(s.settings.carousel_order)) carouselOrder = [...s.settings.carousel_order];
       carouselDisabled = new Set(s.settings.carousel_disabled || []);
+      builtinNewsFeeds = s.builtin_news_feeds || [];
+      newsFeedSuggestions = s.news_feed_suggestions || [];
+      newsDisabledFeeds = new Set(s.settings.news_disabled_feeds || []);
+      newsCustomFeeds = (s.settings.news_custom_feeds || []).map(x => ({...x}));
+      renderNewsFeeds();
       settingsHydrated = true;
     }
 
@@ -1325,6 +1503,15 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
 
             if path == "/api/test_source":
                 res = controller.test_source(str(data.get("source", "")))
+                self._send_json(res)
+                return
+
+            if path == "/api/test_feed":
+                res = controller.test_custom_feed(
+                    str(data.get("name", "RSS"))[:32],
+                    str(data.get("url", ""))[:400],
+                    str(data.get("lang", "ru")),
+                )
                 self._send_json(res)
                 return
 

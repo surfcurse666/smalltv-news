@@ -35,6 +35,8 @@ DEFAULTS: dict[str, Any] = {
     "chart_refresh_sec": config.CHART_REFRESH_SEC,
     "news_include": "",                           # ключевые слова через запятую (включить)
     "news_exclude": "",                           # ключевые слова через запятую (скрыть)
+    "news_disabled_feeds": [],                    # отключённые встроенные ленты ("ru:Лента" и т.п.)
+    "news_custom_feeds": [],                      # пользовательские RSS/Atom ленты [{name, url, lang, enabled}]
     "alert_enabled": True,                        # срочные биржевые алерты
     "alert_threshold_pct": 1.5,                   # порог резкого движения (% в час)
     "night_mode": config.NIGHT_MODE_ENABLED,
@@ -204,6 +206,31 @@ class SettingsStore:
 
             if "carousel_disabled" in patch and isinstance(patch["carousel_disabled"], list):
                 self._data["carousel_disabled"] = [x for x in patch["carousel_disabled"] if x in valid_slides]
+
+            if "news_disabled_feeds" in patch and isinstance(patch["news_disabled_feeds"], list):
+                self._data["news_disabled_feeds"] = [
+                    str(x).strip()[:80] for x in patch["news_disabled_feeds"] if isinstance(x, str) and x.strip()
+                ][:50]
+
+            if "news_custom_feeds" in patch and isinstance(patch["news_custom_feeds"], list):
+                clean_feeds = []
+                for row in patch["news_custom_feeds"][:30]:
+                    if not isinstance(row, dict):
+                        continue
+                    url = str(row.get("url", "")).strip()[:400]
+                    if not url.startswith(("http://", "https://")):
+                        continue
+                    name = str(row.get("name", "")).strip()[:28] or "RSS"
+                    lg = str(row.get("lang", "ru")).strip().lower()
+                    if lg not in ("ru", "en", "zh"):
+                        lg = "ru"
+                    clean_feeds.append({
+                        "name": name,
+                        "url": url,
+                        "lang": lg,
+                        "enabled": bool(row.get("enabled", True)),
+                    })
+                self._data["news_custom_feeds"] = clean_feeds
 
             self.save()
             return dict(self._data)

@@ -213,29 +213,68 @@ def _parse_feed(source: str, url: str, lang: str = "ru") -> list[NewsItem]:
     max_s = config.MAX_SUMMARY_CHARS_ZH if lang == "zh" else config.MAX_SUMMARY_CHARS
 
     items: list[NewsItem] = []
-    for elem in root.findall(".//item"):
-        title_raw = elem.findtext("title") or ""
-        desc_raw = elem.findtext("description") or ""
-        guid = elem.findtext("guid") or elem.findtext("link") or title_raw
-        pub_raw = elem.findtext("pubDate")
+    # Поддерживаем стандартный RSS (<item>) и Atom (<entry>) с любым XML namespace
+    rss_nodes = root.findall(".//item")
+    if rss_nodes:
+        for elem in rss_nodes:
+            title_raw = elem.findtext("title") or ""
+            desc_raw = elem.findtext("description") or ""
+            guid = elem.findtext("guid") or elem.findtext("link") or title_raw
+            pub_raw = elem.findtext("pubDate")
 
+            title = _strip_html(title_raw)
+            desc = _strip_html(desc_raw)
+            if not title:
+                continue
+
+            if desc.lower().startswith(title.lower()[:30]):
+                desc = desc[len(title) :].lstrip(" .:-—：")
+
+            short_title = _shorten_smart(title, max_t, lang=lang)
+            short_summary = _shorten_smart(desc, max_s, lang=lang) if desc else ""
+            items.append(
+                NewsItem(
+                    item_id=f"{lang}:{source}:{guid}",
+                    source=source,
+                    title=short_title,
+                    summary=short_summary,
+                    published=_format_pub_time(pub_raw),
+                    image_url=_extract_image_url(elem, desc_raw),
+                    sentiment=classify_sentiment(f"{title} {desc}"),
+                    lang=lang,
+                )
+            )
+        return items
+
+    # Atom (<entry>) fallback
+    for elem in root.iter():
+        if elem.tag.split("}")[-1].lower() != "entry":
+            continue
+        title_raw = desc_raw = guid = pub_raw = ""
+        for ch in elem:
+            ctag = ch.tag.split("}")[-1].lower()
+            if ctag == "title" and ch.text:
+                title_raw = ch.text
+            elif ctag in ("summary", "content") and ch.text and not desc_raw:
+                desc_raw = ch.text
+            elif ctag == "id" and ch.text:
+                guid = ch.text
+            elif ctag in ("updated", "published") and ch.text and not pub_raw:
+                pub_raw = ch.text
         title = _strip_html(title_raw)
         desc = _strip_html(desc_raw)
         if not title:
             continue
-
         if desc.lower().startswith(title.lower()[:30]):
             desc = desc[len(title) :].lstrip(" .:-—：")
-
-        short_title = _shorten_smart(title, max_t, lang=lang)
-        short_summary = _shorten_smart(desc, max_s, lang=lang) if desc else ""
+        pub_hhmm = pub_raw[11:16] if len(pub_raw) >= 16 and pub_raw[10] in ("T", " ") else _format_pub_time(pub_raw)
         items.append(
             NewsItem(
-                item_id=f"{lang}:{source}:{guid}",
+                item_id=f"{lang}:{source}:{guid or title}",
                 source=source,
-                title=short_title,
-                summary=short_summary,
-                published=_format_pub_time(pub_raw),
+                title=_shorten_smart(title, max_t, lang=lang),
+                summary=_shorten_smart(desc, max_s, lang=lang) if desc else "",
+                published=pub_hhmm,
                 image_url=_extract_image_url(elem, desc_raw),
                 sentiment=classify_sentiment(f"{title} {desc}"),
                 lang=lang,
@@ -343,24 +382,50 @@ def _matches_filters(item: NewsItem, include_kw: list[str], exclude_kw: list[str
     return True
 
 
+def test_single_feed(name: str, url: str, lang: str = "ru") -> dict:
+    """Проверяет произвольную RSS/Atom ленту и возвращает количество записей и свежий заголовок."""
+    import time as _t
+    t0 = _t.perf_counter()
+    try:
+        items = _parse_feed(name or "RSS", url.strip(), lang=lang)
+        ms = int((_t.perf_counter() - t0) * 1000)
+        if not items:
+            return {"ok": False, "ms": ms, "count": 0, "detail": "Лента открылась, но записей RSS/Atom не найдено"}
+        return {
+            "ok": True,
+            "ms": ms,
+            "count": len(items),
+            "detail": f"Получено {len(items)} шт. • «{items[0].title[:62]}»",
+        }
+    except Exception as exc:
+        return {"ok": False, "ms": int((_t.perf_counter() - t0) * 1000), "count": 0, "detail": str(exc)[:110]}
+
+
 def fetch_next_news(
     mark_seen: bool = True,
     lang: str = config.DEFAULT_NEWS_LANG,
     include_keywords: str = "",
     exclude_keywords: str = "",
+    disabled_feeds: list[str] | None = None,
+    custom_feeds: list[dict] | None = None,
 ) -> NewsItem | None:
-    """Возвращает свежую экономическую новость (ru | zh | en | all) с фильтром по ключевым словам."""
+    """Возвращает свежую новость из включённых встроенных и пользовательских RSS/Atom лент."""
     seen = _load_seen()
     seen_set = set(seen)
     include_kw = _parse_keywords(include_keywords)
     exclude_kw = _parse_keywords(exclude_keywords)
+    disabled_set = set(disabled_feeds or [])
 
     langs = ["ru", "zh", "en"] if lang == "all" else ([lang] if lang in config.NEWS_FEEDS_BY_LANG else ["ru"])
     candidates: list[NewsItem] = []
     slice_limit = 30 if (include_kw or exclude_kw) else 10
 
+    # 1. Встроенные источники (с учётом выключенных пользователем)
     for lg in langs:
         for source, kind, url in config.NEWS_FEEDS_BY_LANG.get(lg, []):
+            feed_id = f"{lg}:{source}"
+            if feed_id in disabled_set:
+                continue
             try:
                 if kind == "sina_cn":
                     feed_items = _parse_sina_cn(source, url)
@@ -372,6 +437,24 @@ def fetch_next_news(
                 candidates.extend(feed_items[:slice_limit])
             except Exception as exc:
                 logger.warning("Ошибка ленты %s (%s): %s", source, url, exc)
+
+    # 2. Пользовательские RSS/Atom источники
+    for cf in (custom_feeds or []):
+        if not isinstance(cf, dict) or not cf.get("enabled", True):
+            continue
+        c_lang = str(cf.get("lang", "ru"))
+        if lang != "all" and c_lang != lang:
+            continue
+        c_name = str(cf.get("name", "RSS")).strip() or "RSS"
+        c_url = str(cf.get("url", "")).strip()
+        if not c_url.startswith(("http://", "https://")):
+            continue
+        try:
+            feed_items = _parse_feed(c_name, c_url, lang=c_lang)
+            logger.info("Пользовательская лента [%s] %s: получено %d", c_lang.upper(), c_name, len(feed_items))
+            candidates.extend(feed_items[:slice_limit])
+        except Exception as exc:
+            logger.warning("Ошибка пользовательской ленты %s (%s): %s", c_name, c_url, exc)
 
     if not candidates:
         return None

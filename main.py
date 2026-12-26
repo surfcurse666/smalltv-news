@@ -15,7 +15,7 @@ import webbrowser
 import config
 from i18n import tr, tr_mood
 from moex import fetch_market_board, fetch_moex_chart, mock_market_board, mock_moex_chart
-from news import fetch_next_news, mock_news_item
+from news import fetch_next_news, mock_news_item, test_single_feed
 from paths import app_dir
 from pet import MarketPet
 from renderer import (
@@ -353,10 +353,17 @@ class AppController:
             if source == "news":
                 inc = str(s.get("news_include", ""))
                 exc = str(s.get("news_exclude", ""))
-                item = fetch_next_news(mark_seen=False, lang=str(s.get("news_lang", "ru")), include_keywords=inc, exclude_keywords=exc)
+                item = fetch_next_news(
+                    mark_seen=False,
+                    lang=str(s.get("news_lang", "ru")),
+                    include_keywords=inc,
+                    exclude_keywords=exc,
+                    disabled_feeds=s.get("news_disabled_feeds") or [],
+                    custom_feeds=s.get("news_custom_feeds") or [],
+                )
                 ms = int((time.perf_counter() - t0) * 1000)
                 if not item:
-                    return {"ok": False, "ms": ms, "detail": "Нет новостей под текущие фильтры"}
+                    return {"ok": False, "ms": ms, "detail": "Нет новостей (проверьте включённые источники и фильтры)"}
                 return {
                     "ok": True,
                     "ms": ms,
@@ -365,6 +372,9 @@ class AppController:
             return {"ok": False, "ms": 0, "detail": "Неизвестный источник"}
         except Exception as exc:
             return {"ok": False, "ms": int((time.perf_counter() - t0) * 1000), "detail": str(exc)[:100]}
+
+    def test_custom_feed(self, name: str, url: str, lang: str = "ru") -> dict:
+        return test_single_feed(name, url, lang=lang)
 
     def pet_interact(self, action: str) -> dict:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
@@ -565,6 +575,8 @@ class AppController:
             lang=lang,
             include_keywords=str(s.get("news_include", "")),
             exclude_keywords=str(s.get("news_exclude", "")),
+            disabled_feeds=s.get("news_disabled_feeds") or [],
+            custom_feeds=s.get("news_custom_feeds") or [],
         )
         if not item:
             logger.warning("Новости [%s] не получены", lang)
@@ -617,6 +629,12 @@ class AppController:
         pet_snap = self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME)))
         pet_snap["mood_label"] = tr_mood(pet_snap.get("mood", "neutral"), ui_lang)
 
+        builtin_feeds = [
+            {"id": f"{lg}:{name}", "name": name, "lang": lg, "url": url}
+            for lg, rows in config.NEWS_FEEDS_BY_LANG.items()
+            for name, _kind, url in rows
+        ]
+
         return {
             "device_url": self.client.base_url,
             "online": self._online,
@@ -631,6 +649,8 @@ class AppController:
             "market": self._market_info,
             "settings": s,
             "presets": config.TICKER_PRESETS,
+            "builtin_news_feeds": builtin_feeds,
+            "news_feed_suggestions": config.NEWS_FEED_SUGGESTIONS,
             "pet": pet_snap,
             "pet_logs": list(self._pet_logs),
             "preview_label": p_label,

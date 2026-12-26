@@ -161,6 +161,19 @@ NEWS_FEEDS_BY_LANG = {
     ],
 }
 
+# Готовые пресеты популярных RSS-лент (добавление в 1 клик в разделе «Источники»)
+NEWS_FEED_SUGGESTIONS = [
+    {"name": "РБК", "lang": "ru", "url": "https://rssexport.rbc.ru/rbcnews/news/30/full.rss"},
+    {"name": "ТАСС", "lang": "ru", "url": "https://tass.ru/rss/v2.xml"},
+    {"name": "РИА Новости", "lang": "ru", "url": "https://ria.ru/export/rss2/archive/index.xml"},
+    {"name": "Habr", "lang": "ru", "url": "https://habr.com/ru/rss/best/daily/?fl=ru"},
+    {"name": "3DNews", "lang": "ru", "url": "https://3dnews.ru/news/rss/"},
+    {"name": "CoinDesk", "lang": "en", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/"},
+    {"name": "BBC Business", "lang": "en", "url": "https://feeds.bbci.co.uk/news/business/rss.xml"},
+    {"name": "TechCrunch", "lang": "en", "url": "https://techcrunch.com/feed/"},
+    {"name": "Yahoo Finance", "lang": "en", "url": "https://finance.yahoo.com/news/rssindex"},
+]
+
 # Обратная совместимость
 RSS_FEEDS = [(name, url) for name, kind, url in NEWS_FEEDS_BY_LANG["ru"] if kind == "rss"]
 
