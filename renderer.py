@@ -235,21 +235,22 @@ def _build_news_overlay(item: NewsItem) -> Image.Image:
     font_title = _load_font(15 * S if use_cjk else 16 * S, bold=True, cjk=use_cjk)
     font_body = _load_font(12 * S if use_cjk else 13 * S, bold=False, cjk=use_cjk)
 
+    # Спокойные благородные акценты тональности (без кричащего неона)
     sent_labels = {
         "zh": {
-            "positive": ("▲ 利好", (22, 163, 74), (74, 222, 128)),
-            "negative": ("▼ 利空", (220, 38, 38), (248, 113, 113)),
-            "neutral": ("● 财经", (2, 132, 199), (56, 189, 248)),
+            "positive": ("▲ 利好", (20, 83, 45), (110, 231, 183)),
+            "negative": ("▼ 风险", (127, 29, 29), (252, 165, 165)),
+            "neutral": ("● 中性", (30, 58, 108), (125, 211, 252)),
         },
         "en": {
-            "positive": ("▲ BULLISH", (22, 163, 74), (74, 222, 128)),
-            "negative": ("▼ BEARISH", (220, 38, 38), (248, 113, 113)),
-            "neutral": ("● ECONOMY", (2, 132, 199), (56, 189, 248)),
+            "positive": ("▲ POSITIVE", (20, 83, 45), (110, 231, 183)),
+            "negative": ("▼ RISK", (127, 29, 29), (252, 165, 165)),
+            "neutral": ("● NEUTRAL", (30, 58, 108), (125, 211, 252)),
         },
         "ru": {
-            "positive": ("▲ ПОЗИТИВ", (22, 163, 74), (74, 222, 128)),
-            "negative": ("▼ НЕГАТИВ", (220, 38, 38), (248, 113, 113)),
-            "neutral": ("● ЭКОНОМИКА", (2, 132, 199), (56, 189, 248)),
+            "positive": ("▲ ПОЗИТИВ", (20, 83, 45), (110, 231, 183)),
+            "negative": ("▼ РИСК", (127, 29, 29), (252, 165, 165)),
+            "neutral": ("● НЕЙТР", (30, 58, 108), (125, 211, 252)),
         },
     }
     lang_map = sent_labels.get(lang, sent_labels["ru"])
@@ -283,18 +284,18 @@ def _build_news_overlay(item: NewsItem) -> Image.Image:
         d.rounded_rectangle(
             (10 * S, 10 * S, 10 * S + bw, 30 * S),
             radius=7 * S,
-            fill=(220, 38, 38, 255),
-            outline=(254, 202, 202, 165),
+            fill=(15, 23, 42, 238),
+            outline=(*s_hi, 175),
             width=S,
         )
-        d.text((19 * S, 13 * S), badge_text, font=font_badge, fill=(255, 255, 255, 255))
+        d.text((19 * S, 13 * S), badge_text, font=font_badge, fill=(241, 245, 249, 255))
 
     overlay = _alpha_layer(overlay, draw_top_pills)
 
-    # Расчёт строк заголовка и выжимки внутри тёмной карточки
+    # Строгий лимит строк (3 строки заголовка + 2 строки лида) с предсказуемым многоточием
     probe = ImageDraw.Draw(overlay)
     title_lines = _wrap_text(probe, item.title, font_title, max_width=204 * S, max_lines=3)
-    summary_lines = _wrap_text(probe, item.summary, font_body, max_width=204 * S, max_lines=3) if item.summary else []
+    summary_lines = _wrap_text(probe, item.summary, font_body, max_width=204 * S, max_lines=2) if item.summary else []
 
     title_lh = 19 * S
     body_lh = 16 * S
@@ -501,19 +502,32 @@ def render_moex_jpg(data: MoexChartData, ui_lang: str = "ru") -> bytes:
 
     img = _alpha_layer(img, draw_grid)
 
-    # Масштабирование точек
-    all_vals = list(data.points) + [data.open_price]
+    # Масштабирование точек + защита от «прыжка» линии в начале при малом количестве точек
+    pts_clean = list(data.points) if data.points else [data.open_price, data.last_price]
+    if len(pts_clean) == 1:
+        pts_clean = [data.open_price, pts_clean[0]]
+    elif len(pts_clean) < 6:
+        # Мягкая линейная интерполяция от open_price, чтобы линия не обрывалась резко слева
+        interp = [data.open_price] + pts_clean
+        pts_clean = []
+        for idx_i in range(len(interp) - 1):
+            a, b = interp[idx_i], interp[idx_i + 1]
+            pts_clean.append(a)
+            pts_clean.append((a + b) * 0.5)
+        pts_clean.append(interp[-1])
+
+    all_vals = pts_clean + [data.open_price]
     v_min = min(all_vals)
     v_max = max(all_vals)
     span = v_max - v_min
-    if span < 1e-6:
+    if span < max(abs(v_max) * 0.002, 1e-6):
         span = max(abs(v_max) * 0.01, 1.0)
-    pad = span * 0.1
+    pad = span * 0.14
     lo = v_min - pad
     hi = v_max + pad
 
     def to_xy(idx: int, val: float) -> tuple[float, float]:
-        nx = idx / max(1, len(data.points) - 1)
+        nx = idx / max(1, len(pts_clean) - 1)
         ny = (val - lo) / (hi - lo)
         return (x0 + nx * chart_w, y1 - ny * chart_h)
 
@@ -532,7 +546,7 @@ def render_moex_jpg(data: MoexChartData, ui_lang: str = "ru") -> bytes:
 
     img = _alpha_layer(img, draw_open_line)
 
-    coords = [to_xy(i, v) for i, v in enumerate(data.points)]
+    coords = [to_xy(i, v) for i, v in enumerate(pts_clean)]
 
     # Градиентная заливка под кривой
     fill_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -672,16 +686,20 @@ def render_board_jpg(items: list[MoexChartData], board_title: str = "MOEX СВО
             ),
         )
 
-        # Мини-график (спарклайн)
+        # Мини-график (спарклайн) — единая выровненная высота и вертикальный отступ во всех 4 плитках
         sx0, sx1 = x0 + 9 * scale, x1 - 9 * scale
         sy0, sy1 = y0 + 52 * scale, y1 - 10 * scale
-        vals = data.points if len(data.points) >= 2 else [data.last_price, data.last_price]
+        vals = data.points if len(data.points) >= 2 else [data.open_price, data.last_price]
         vmin, vmax = min(vals), max(vals)
-        span = (vmax - vmin) or max(abs(vmax) * 0.01, 1.0)
+        span = vmax - vmin
+        if span < max(abs(vmax) * 0.002, 1e-6):
+            span = max(abs(vmax) * 0.01, 1.0)
+        pad_s = span * 0.15
+        lo_s, hi_s = vmin - pad_s, vmax + pad_s
         coords = [
             (
                 sx0 + (i / max(1, len(vals) - 1)) * (sx1 - sx0),
-                sy1 - ((v - vmin) / span) * (sy1 - sy0),
+                sy1 - ((v - lo_s) / (hi_s - lo_s)) * (sy1 - sy0),
             )
             for i, v in enumerate(vals)
         ]
@@ -709,7 +727,11 @@ def render_board_jpg(items: list[MoexChartData], board_title: str = "MOEX СВО
             last_pt=coords[-1],
         ) -> None:
             d.text((bx0 + 9 * scale, by0 + 8 * scale), dt.title, font=font_tick, fill=(148, 163, 184, 255))
-            pct_str = f"{sg}{dt.change_pct:.2f}%"
+            # Точный формат: при ненулевом изменении меньше 0.05% показываем <0.1% вместо вводящего в заблуждение 0.0%
+            if 0.0 < abs(dt.change_pct) < 0.05:
+                pct_str = f"{sg}<0.1%"
+            else:
+                pct_str = f"{sg}{dt.change_pct:.2f}%"
             pw = d.textbbox((0, 0), pct_str, font=font_pct)[2]
             d.text((bx1 - pw - 8 * scale, by0 + 9 * scale), pct_str, font=font_pct, fill=(*ac, 255))
             d.text((bx0 + 9 * scale, by0 + 25 * scale), _format_price(dt.last_price), font=font_price, fill=(255, 255, 255, 255))
@@ -1202,11 +1224,17 @@ def render_pet_gif(
     }
     accent = accent_by_mood.get(mood, market_color)
 
-    # 1. Фон комнаты с мягким градиентом
+    # 1. Фон комнаты с 3 динамическими состояниями рынка (Спокойный / Памп / Дамп)
     bg = Image.new("RGBA", (w, h), (10, 14, 24, 255))
     bdraw = ImageDraw.Draw(bg)
-    top_c = (10, 30, 28) if species == "bull" else (30, 12, 22)
-    bot_c = (8, 11, 18)
+    pct_val = 0.0 if moex_change_pct is None else float(moex_change_pct)
+    market_regime = "pump" if pct_val >= 0.8 else ("dump" if pct_val <= -0.8 else "calm")
+    if market_regime == "pump":
+        top_c, bot_c = (8, 42, 34), (6, 16, 18)
+    elif market_regime == "dump":
+        top_c, bot_c = (44, 12, 24), (12, 8, 16)
+    else:
+        top_c, bot_c = (14, 22, 40), (8, 11, 20)
     for y in range(h):
         t = y / (h - 1)
         bdraw.line(
@@ -1220,7 +1248,7 @@ def render_pet_gif(
         )
 
     glow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse((95, 120, 395, 365), fill=(*accent, 65))
+    ImageDraw.Draw(glow).ellipse((95, 120, 395, 365), fill=(*accent, 75 if market_regime != "calm" else 52))
     bg = Image.alpha_composite(bg, glow.filter(ImageFilter.GaussianBlur(34)))
 
     # Стол и мини-ноутбук слева
@@ -1311,8 +1339,40 @@ def render_pet_gif(
 
     draw_fn = _draw_chibi_bull_2x if species == "bull" else _draw_chibi_bear_2x
     frames: list[Image.Image] = []
+    # 6 бесшовных кадров (все фазы ровно 2π * fidx / 6) + фоновые эффекты пампа/дампа и реакции на уход!
     for fidx in range(6):
         frame_hi = draw_fn(bg, cx=w // 2 + 12, cy=252, mood=mood, frame_idx=fidx, accent=accent, ui_lang=ui_lang, level=level)
+
+        def draw_pet_fx(d: ImageDraw.ImageDraw, fi=fidx) -> None:
+            # Фоновые частицы пампа (золотые стрелки вверх) / дампа (капли вниз) — бесшовный шаг!
+            if market_regime == "pump":
+                for k, px_k in enumerate((38, 134, 360, 428)):
+                    py_k = 280 - ((fi * 36 + k * 54) % 216)
+                    d.text((px_k, py_k), "▲", font=font_meta, fill=(74, 222, 128, 170))
+            elif market_regime == "dump":
+                for k, px_k in enumerate((42, 144, 368, 434)):
+                    py_k = 72 + ((fi * 36 + k * 54) % 216)
+                    d.line((px_k, py_k, px_k - 4, py_k + 14), fill=(248, 113, 113, 155), width=3)
+
+            # Яркая анимация реакции на действия «Погладить / Покормить / Поиграть»
+            if mood == "pet":
+                for k, (hx, hy0) in enumerate(((164, 150), (324, 142), (242, 116))):
+                    hy = hy0 - ((fi * 16 + k * 24) % 96) // 2
+                    d.ellipse((hx - 8, hy - 6, hx, hy + 2), fill=(244, 63, 94, 235))
+                    d.ellipse((hx, hy - 6, hx + 8, hy + 2), fill=(244, 63, 94, 235))
+                    d.polygon([(hx - 8, hy), (hx + 8, hy), (hx, hy + 11)], fill=(244, 63, 94, 235))
+            elif mood == "feed":
+                for k, (fx, fy0) in enumerate(((152, 166), (332, 154))):
+                    fy = fy0 - ((fi * 14 + k * 28) % 84) // 2
+                    d.rounded_rectangle((fx - 12, fy - 8, fx + 12, fy + 10), radius=5, fill=(245, 158, 11, 240), outline=(255, 255, 255, 210), width=2)
+                    d.text((fx - 8, fy - 6), "+XP", font=font_meta, fill=(10, 14, 22, 255))
+            elif mood == "play":
+                for k, (sx, sy) in enumerate(((144, 146), (344, 138), (246, 112))):
+                    r_sp = 10 if (fi + k) % 2 == 0 else 5
+                    d.line((sx - r_sp, sy, sx + r_sp, sy), fill=(56, 189, 248, 240), width=3)
+                    d.line((sx, sy - r_sp, sx, sy + r_sp), fill=(250, 204, 21, 240), width=3)
+
+        frame_hi = _alpha_layer(frame_hi, draw_pet_fx)
         frame_rgb = frame_hi.convert("RGB").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
         frames.append(frame_rgb)
 
@@ -1321,6 +1381,68 @@ def render_pet_gif(
         if len(data) <= config.MAX_GIF_BYTES:
             return data
     return _encode_gif(frames[::2], [base_ms * 2] * 3, colors=48, dither=Image.Dither.NONE)
+
+
+def composite_toast_overlay(
+    base_rgb: Image.Image,
+    title: str,
+    body: str,
+    accent_name: str = "blue",
+    ui_lang: str = "ru",
+) -> bytes:
+    """Накладывает единый стильный Toast-баннер прямо поверх текущего активного кадра кубика (240×240)."""
+    palettes = {
+        "blue": (56, 189, 248),
+        "green": (34, 197, 94),
+        "red": (239, 68, 68),
+        "amber": (245, 158, 11),
+    }
+    accent = palettes.get(accent_name, palettes["blue"])
+    scale = 2
+    w, h = SIZE * scale, SIZE * scale
+    img = base_rgb.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
+
+    use_cjk = ui_lang == "zh" or _has_cjk(title) or _has_cjk(body)
+    font_tag = _load_font(10 * scale, bold=True, cjk=use_cjk)
+    font_title = _load_font(15 * scale, bold=True, cjk=use_cjk)
+    font_body = _load_font(12 * scale, bold=False, cjk=use_cjk)
+
+    probe = ImageDraw.Draw(img)
+    t_lines = _wrap_text(probe, title.strip() or tr(ui_lang, "alert_tag"), font_title, 196 * scale, 2)
+    b_lines = _wrap_text(probe, body.strip(), font_body, 196 * scale, 3) if body.strip() else []
+
+    card_h = (32 + len(t_lines) * 19 + (len(b_lines) * 15 + 6 if b_lines else 0)) * scale
+    card_y0 = max(12 * scale, h - card_h - 12 * scale)
+
+    def draw_toast(d: ImageDraw.ImageDraw) -> None:
+        # Мягкое затемнение под баннером
+        d.rectangle((0, card_y0 - 20 * scale, w, h), fill=(4, 8, 16, 115))
+        # Карточка-баннер с цветной левой полосой
+        d.rounded_rectangle(
+            (10 * scale, card_y0, w - 10 * scale, h - 10 * scale),
+            radius=12 * scale,
+            fill=(10, 16, 28, 238),
+            outline=(*accent, 195),
+            width=2 * scale,
+        )
+        d.rounded_rectangle(
+            (10 * scale, card_y0 + 10 * scale, 15 * scale, h - 20 * scale),
+            radius=3 * scale,
+            fill=(*accent, 255),
+        )
+        d.text((22 * scale, card_y0 + 8 * scale), tr(ui_lang, "alert_tag"), font=font_tag, fill=(*accent, 255))
+        y = card_y0 + 23 * scale
+        for line in t_lines:
+            d.text((22 * scale, y), line, font=font_title, fill=(248, 250, 252, 255))
+            y += 19 * scale
+        if b_lines:
+            y += 3 * scale
+            for line in b_lines:
+                d.text((22 * scale, y), line, font=font_body, fill=(203, 213, 225, 255))
+                y += 15 * scale
+
+    img = _alpha_layer(img, draw_toast)
+    return _save_tv_jpeg(img)
 
 
 def image_bytes_to_rgb565(image_bytes: bytes) -> bytes:

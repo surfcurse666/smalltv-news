@@ -1,14 +1,10 @@
-"""Minecraft Survival + HUD рендерер v3:
-- 6 живых анимированных биомов (снежная тайга, равнины, пустыня, осенний лес, болото, гроза)
-- Пиксельный шрифт для цифр, инфографика (ветер/влажность/AQI) в правом верхнем углу, шкала светового дня
-- Отдельный полноэкранный радар осадков с реальной картой города (ESRI Dark Gray + RainViewer / органические фронты, без крутящегося луча)
-"""
+"""Minecraft Survival + HUD и Windy-стиль Радар v3.1 (100% бесшовные 12-кадровые циклы, 240×240)."""
 
 from __future__ import annotations
 
 import io
-import math
 import logging
+import math
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 import requests
 
@@ -18,8 +14,9 @@ logger = logging.getLogger("smalltv.weather_mc")
 
 SIZE = 240
 P = 2  # 120×120 логических пикселей -> 240×240
+N_FRAMES = 12  # 12 кадров — кратно 2, 3, 4, 6 -> идеально плавные бесшовные циклы!
 
-_MAP_TILE_CACHE: dict[tuple[int, int, int], Image.Image] = {}
+_MAP_TILE_CACHE: dict[tuple[str, int, int, int], Image.Image] = {}
 
 # -------------------- Истинный пиксельный шрифт 5×7 --------------------
 
@@ -136,7 +133,6 @@ def _text_out(
 
 
 def _choose_biome(category: str, temp_c: float) -> str:
-    """Выбирает один из 6 богатых Minecraft-биомов по погоде и температуре."""
     if category == "storm":
         return "storm"
     if category == "snow" or temp_c <= -1.5:
@@ -242,9 +238,10 @@ def _draw_cabin(d, ox, by, biome, is_day, fi):
     snow_c = (240, 248, 255, 255) if is_day else (204, 226, 248, 255)
     stone_c = (118, 124, 134, 255) if is_day else (78, 86, 102, 255)
 
-    flick = fi in (0, 2, 3, 5, 7)
+    # Периодичное мягкое мерцание (кратно 12)
+    flick = (fi % 3) != 1
     warm = (not is_day) or biome in ("snowy_taiga", "storm", "swamp")
-    win_c = ((255, 210, 78, 255) if flick else (255, 176, 46, 255)) if warm else (122, 190, 238, 255)
+    win_c = ((255, 210, 78, 255) if flick else (255, 180, 50, 255)) if warm else (122, 190, 238, 255)
     win_hi = (255, 246, 182, 255) if warm else (198, 236, 255, 255)
 
     _px(d, ox + 2, by - 10, wall_m, 16, 10)
@@ -260,11 +257,12 @@ def _draw_cabin(d, ox, by, biome, is_day, fi):
         _px(d, wx + 1, by - 5, win_hi, 1, 1)
 
     if warm:
-        # Живой факел у двери + искорка вверх
         _px(d, ox + 8, by - 4, (112, 76, 42, 255), 1, 2)
-        _px(d, ox + 8, by - 5, (255, 212, 56, 255) if flick else (255, 132, 34, 255), 1, 1)
-        if fi in (1, 4, 6):
-            _px(d, ox + 8 + (1 if fi == 4 else 0), by - 7 - (fi % 2), (255, 182, 68, 220), 1, 1)
+        _px(d, ox + 8, by - 5, (255, 212, 56, 255) if flick else (255, 138, 36, 255), 1, 1)
+        # Бесшовные искорки (период 4, кратно 12)
+        sp_ph = fi % 4
+        if sp_ph > 0:
+            _px(d, ox + 8 + (sp_ph % 2), by - 5 - sp_ph, (255, 188, 72, 220), 1, 1)
 
     _px(d, ox + 14, by - 18, stone_c, 3, 6)
     for step in range(6):
@@ -274,12 +272,14 @@ def _draw_cabin(d, ox, by, biome, is_day, fi):
             _px(d, ox + step, by - 11 - step, snow_c, rw, 1)
     _px(d, ox + 9, by - 12, win_c, 2, 2)
 
-    # Непрерывно вьющийся вверх дым из трубы
+    # Идеально бесшовный дым: 3 клуба со сдвигом 4 кадра (3 × 4 = 12 = N_FRAMES!)
     smoke_c = (212, 226, 242, 210) if is_day else (154, 174, 206, 195)
     for k in range(3):
-        ph = (fi + k * 3) % 8
-        sx = ox + 15 + int(math.sin(ph * 0.9) * 1.3) + (ph // 4)
-        _px(d, sx, by - 19 - ph, smoke_c, 2 if ph < 5 else 1, 1)
+        ph = (fi + k * 4) % N_FRAMES
+        sx = ox + 15 + int(round(math.sin(ph / N_FRAMES * math.tau) * 1.2)) + (ph // 4)
+        sy = by - 19 - ph
+        if sy > 44:  # Не залезаем на инфографику справа сверху
+            _px(d, sx, sy, smoke_c, 2 if ph < 7 else 1, 1)
 
 
 def _draw_ground(d, y_top, rows, biome, is_day):
@@ -322,64 +322,61 @@ def _draw_ground(d, y_top, rows, biome, is_day):
             _px(d, gx, gy, col, 2, 1)
 
 
-def _draw_mob_lifelike(d, biome, is_day, gy, fi):
-    """Индивидуальные живые анимации для каждого биома (без синхронного качания влево-вправо!)."""
+def _draw_mob_seamless(d, biome, is_day, gy, fi):
+    """12-кадровые бесшовные живые анимации мобов (замкнутые траектории, без скачка на стыке 11->0!)."""
+    t = fi / N_FRAMES * math.tau
+
     if biome == "snowy_taiga":
-        # 1) Скелет стоит на страже, поворачивает голову и натягивает лук на кадрах 3..5!
+        # Скелет: плавно дышит, осматривается и натягивает лук в середине цикла (кадры 4..8)
         gx = 76
         ol, bn, bow = (16, 18, 28, 255), (232, 236, 242, 255), (146, 98, 52, 255)
-        breath = -1 if fi in (4, 5) else 0
+        breath = -1 if fi in (5, 6, 7) else 0
         _px(d, gx - 2, gy - 8 + breath, ol, 6, 4)
         _px(d, gx - 1, gy - 7 + breath, bn, 4, 3)
-        # Глаза смотрят влево на кадрах 2..6
-        look = -1 if fi in (2, 3, 4, 5) else 0
+        look = -1 if 3 <= fi <= 8 else 0
         _px(d, gx - 1 + look, gy - 6 + breath, ol, 1, 1)
         _px(d, gx + 2 + look, gy - 6 + breath, ol, 1, 1)
         _px(d, gx - 1, gy - 4, bn, 4, 2)
         _px(d, gx - 1, gy - 2, bn, 1, 2)
         _px(d, gx + 2, gy - 2, bn, 1, 2)
-        if fi in (3, 4, 5):
-            # Поднятый лук!
+        if 4 <= fi <= 8:
             _px(d, gx - 4, gy - 6, bow, 1, 4)
             _px(d, gx - 3, gy - 4, bn, 2, 1)
-        # 2) Летучая мышь пикирует по восьмёрке и машет крыльями (3 фазы крыльев!)
-        bat_path = [(52, -16), (56, -19), (62, -18), (66, -14), (62, -11), (57, -13), (52, -12), (49, -14)]
-        bx, bdy = bat_path[fi]
-        by = gy + bdy
+
+        # Летучая мышь: идеально замкнутая параметрическая восьмёрка (Lissajous)!
+        bx = 58 + int(round(math.sin(t) * 9))
+        by = gy - 15 + int(round(math.sin(2 * t) * 4))
         _px(d, bx, by, (44, 38, 56, 255), 3, 2)
         _px(d, bx, by, (248, 92, 92, 255), 1, 1)
         _px(d, bx + 2, by, (248, 92, 92, 255), 1, 1)
-        wphase = fi % 3
-        wy = by - 2 if wphase == 0 else (by if wphase == 1 else by + 1)
+        wy = by - 2 if (fi % 3 == 0) else (by if (fi % 3 == 1) else by + 1)
         _px(d, bx - 2, wy, (28, 24, 38, 255), 2, 1)
         _px(d, bx + 3, wy, (28, 24, 38, 255), 2, 1)
 
     elif biome == "plains":
-        # 1) Овечка останавливается, наклоняет голову и щиплет травку на кадрах 3..6!
+        # Овечка плавно наклоняет голову, щиплет травку (4..8) и поднимает обратно к кадру 11->0
         gx = 58
-        grazing = fi in (3, 4, 5, 6)
-        chew = 1 if fi in (4, 6) else 0
+        grazing = 4 <= fi <= 8
+        chew = 1 if fi in (5, 7) else 0
         _px(d, gx - 3, gy - 5, (246, 248, 252, 255), 6, 4)
         _px(d, gx - 3, gy - 2, (214, 222, 234, 255), 6, 1)
-        head_y = (gy - 3 + chew) if grazing else (gy - 6)
+        head_y = (gy - 3 + chew) if grazing else (gy - 5 if fi in (3, 9) else gy - 6)
         _px(d, gx + 2, head_y, (224, 186, 160, 255), 3, 3)
         _px(d, gx + 4, head_y + 1, (24, 24, 30, 255), 1, 1)
         _px(d, gx - 2, gy - 1, (84, 68, 58, 255), 1, 2)
         _px(d, gx + 1, gy - 1, (84, 68, 58, 255), 1, 2)
-        # 2) Пчела летит по плавной петле вокруг цветков!
-        bee_path = [(34, -8), (38, -11), (43, -12), (47, -9), (44, -6), (40, -8), (36, -6), (33, -7)]
-        bx, bdy = bee_path[fi]
-        by = gy + bdy
+        # Пчела: идеально замкнутая восьмёрка вокруг цветов!
+        bx = 40 + int(round(math.sin(t) * 8))
+        by = gy - 9 + int(round(math.sin(2 * t) * 3))
         _px(d, bx, by, (250, 210, 44, 255), 4, 2)
         _px(d, bx + 1, by, (46, 36, 28, 255), 1, 2)
         _px(d, bx + 3, by, (46, 36, 28, 255), 1, 2)
         _px(d, bx + 1, by - (2 if fi % 2 == 0 else 1), (226, 244, 255, 240), 2, 1)
 
     elif biome == "autumn":
-        # Рыжая лисичка сидит, виляет пушистым хвостом и подпрыгивает в охотничьей стойке!
         gx = 63
-        pounce = -2 if fi in (5, 6) else 0
-        tail_up = -1 if fi in (1, 2, 5, 6) else 0
+        pounce = -2 if fi in (6, 7) else (-1 if fi in (5, 8) else 0)
+        tail_up = -1 if (fi % 4) in (1, 2) else 0
         fox, white, dark = (228, 114, 34, 255), (248, 244, 238, 255), (38, 28, 24, 255)
         _px(d, gx - 3, gy - 4 + pounce, fox, 6, 3)
         _px(d, gx - 5, gy - 4 + pounce + tail_up, fox, 2, 2)
@@ -391,9 +388,13 @@ def _draw_mob_lifelike(d, biome, is_day, gy, fi):
         _px(d, gx + 2, gy - 1 + pounce, dark, 1, 2)
 
     elif biome == "desert":
-        # Пустынный кролик сидит спокойно (кадры 0..2), затем делает настоящий параболический прыжок!
-        jump_arc = [(56, 0), (56, 0), (56, 0), (58, -3), (61, -5), (64, -3), (65, 0), (61, 0)]
-        gx, jdy = jump_arc[fi]
+        # Замкнутый цикл: сидит (0..3), прыгает туда (4..6), сидит (7..8), прыгает обратно (9..11 -> 0)!
+        arc = [
+            (56, 0), (56, 0), (56, 0), (56, 1),
+            (58, -3), (61, -5), (63, -2), (64, 0),
+            (64, 0), (62, -3), (59, -4), (57, -1),
+        ]
+        gx, jdy = arc[fi]
         ry = gy + jdy
         fur, ear = (222, 198, 152, 255), (196, 168, 122, 255)
         _px(d, gx - 2, ry - 4, fur, 4, 3)
@@ -402,24 +403,25 @@ def _draw_mob_lifelike(d, biome, is_day, gy, fi):
         _px(d, gx - 3, ry - 3, (248, 244, 236, 255), 1, 1)
 
     elif biome == "swamp":
-        # Лягушка приседает, прыгает дугой, а по пруду бегут расширяющиеся круги от капель!
-        frog_arc = [(40, 0), (40, 1), (42, -4), (44, -5), (46, -2), (46, 0), (43, 0), (40, 0)]
-        gx, fdy = frog_arc[fi]
+        # Замкнутый прыжок лягушки туда-обратно + 3 идеально бесшовных круга на воде (период 4)!
+        f_arc = [
+            (40, 0), (40, 0), (40, 1), (42, -4),
+            (44, -5), (45, -2), (45, 0), (45, 0),
+            (45, 1), (43, -3), (41, -3), (40, 0),
+        ]
+        gx, fdy = f_arc[fi]
         ry = gy + fdy
         _px(d, gx - 2, ry - 3, (186, 134, 52, 255), 4, 3)
         _px(d, gx - 1, ry - 4, (238, 192, 92, 255), 1, 1)
         _px(d, gx + 1, ry - 4, (238, 192, 92, 255), 1, 1)
-        # Расширяющиеся круги на воде пруда (2 независимых центра)
-        r1 = (fi % 4) * 2 + 1
-        r2 = ((fi + 2) % 4) * 2 + 1
-        _px(d, 56 - r1 // 2, gy, (148, 228, 248, 255), r1, 1)
-        _px(d, 68 - r2 // 2, gy, (132, 214, 240, 235), r2, 1)
+        for k, rx_c in enumerate((54, 62, 70)):
+            r = ((fi + k * 4) % 4) * 2 + 1
+            _px(d, rx_c - r // 2, gy, (148, 228, 248, 245), r, 1)
 
     elif biome == "storm":
-        # Крипер шагает к домику и вспыхивает белым (шипит!) прямо в момент удара молнии!
-        cx_steps = [70, 70, 71, 71, 72, 72, 71, 70]
-        gx = cx_steps[fi]
-        sizzle = fi in (2, 5)
+        # Крипер плавно шагает по замкнутому маршруту и вспыхивает на ударах молний (кадры 2 и 8)!
+        gx = 70 + int(round(math.sin(t) * 2))
+        sizzle = fi in (2, 8)
         cr = (228, 255, 224, 255) if sizzle else (52, 152, 52, 255)
         _px(d, gx - 2, gy - 8, cr, 4, 4)
         _px(d, gx - 1, gy - 4, cr, 2, 4)
@@ -484,10 +486,10 @@ def _encode_frames(frames: list[Image.Image], durations: list[int], encode_gif_f
     return buf.getvalue()
 
 
-# -------------------- ЭКРАН 1: ПОГОДА MINECRAFT SURVIVAL --------------------
+# -------------------- ЭКРАН 1: ПОГОДА MINECRAFT SURVIVAL (БЕСШОВНЫЕ 12 КАДРОВ) --------------------
 
 def render_minecraft_weather_gif(data, ui_lang: str = "ru", encode_gif_fn=None) -> bytes:
-    """Рендерит 8-кадровый живой GIF погоды (6 биомов, пиксельные цифры, инфографика справа, световой день внизу)."""
+    """Рендерит математически бесшовный 12-кадровый GIF погоды (6 биомов, пиксельные цифры, световой день)."""
     lg = ui_lang if ui_lang in ("ru", "en", "zh") else "ru"
     is_cjk = lg == "zh"
     biome = _choose_biome(getattr(data, "category", "partly_cloudy"), float(getattr(data, "temp_c", 0.0)))
@@ -547,48 +549,20 @@ def render_minecraft_weather_gif(data, ui_lang: str = "ru", encode_gif_fn=None) 
     _draw_ground(d, ground_y, 13, biome, is_day)
     _draw_ground(d, 116, 4, biome, is_day)
 
-    # 3. Верхняя полоса: Пин + Город
+    # 3. Верхняя полоса + Инфографика справа сверху
     d.rectangle((0, 0, SIZE, 24), fill=(8, 14, 30, 165))
     _px(d, 4, 3, (226, 240, 255, 255), 3, 4)
     _px(d, 5, 4, (20, 34, 62, 255), 1, 1)
     _px(d, 5, 7, (226, 240, 255, 255), 1, 2)
     _text_out(d, (20, 4), str(data.city)[:13], f_city, (248, 252, 255, 255), thick=2)
 
-    # 4. Инфографика в ПРАВОМ ВЕРХНЕМ УГЛУ (Ветер / Влажность / AQI)
+    # 4. 5 сердечек (качество воздуха AQI)
     aqi_val = data.aqi if getattr(data, "aqi", None) is not None else 25
-    d.rounded_rectangle((154, 26, 235, 86), radius=5, fill=(10, 18, 36, 215), outline=(74, 126, 188, 255), width=1)
-    # Ветер
-    _px(d, 80, 17, (86, 206, 255, 255), 4, 1)
-    _px(d, 79, 19, (86, 206, 255, 255), 5, 1)
-    _px(d, 80, 21, (56, 168, 232, 255), 3, 1)
-    _draw_pixel_text(d, 174, 34, f"{data.wind_ms:.1f}", scale=2, fill=(242, 248, 255, 255))
-    # Влажность
-    _px(d, 81, 26, (56, 189, 248, 255), 1, 1)
-    _px(d, 80, 27, (56, 189, 248, 255), 3, 3)
-    _px(d, 81, 28, (176, 238, 255, 255), 1, 1)
-    _draw_pixel_text(d, 174, 52, f"{int(data.humidity)}%", scale=2, fill=(156, 224, 255, 255))
-    # AQI
-    aqi_c = (74, 222, 128, 255) if aqi_val <= 40 else ((250, 204, 21, 255) if aqi_val <= 70 else (248, 113, 113, 255))
-    _px(d, 80, 35, aqi_c, 3, 2)
-    _px(d, 79, 37, aqi_c, 3, 2)
-    _draw_pixel_text(d, 174, 70, f"{int(aqi_val)}", scale=2, fill=aqi_c)
-    d.text((210, 71), "AQI", font=f_sm, fill=(148, 176, 208, 255))
-
-    # 5. Крупная ПИКСЕЛЬНАЯ температура + Ощущается
-    t_int = int(round(data.temp_c))
-    f_int = int(round(data.feels_like_c))
-    t_str = f"{t_int:+d}°" if t_int != 0 else "0°"
-    t_scale = 4 if len(t_str) >= 4 else 5
-    _draw_pixel_text(d, 10, 32, t_str, scale=t_scale, fill=(255, 255, 255, 255))
-    _text_out(d, (10, 74), tr(lg, "w_feels"), f_sm, (196, 222, 248, 255), thick=1)
-    _draw_pixel_text(d, 50, 74, f"{f_int:+d}°" if f_int != 0 else "0°", scale=2, fill=(232, 244, 255, 255))
-
-    # 6. 5 сердечек (качество воздуха AQI)
     hearts = 5 if aqi_val <= 35 else (4 if aqi_val <= 55 else (3 if aqi_val <= 80 else 2))
     for i in range(5):
         _draw_heart(d, 5 + i * 8, 73, filled=(i < hearts))
 
-    # 7. Шкала СВЕТОВОГО ДНЯ (золотая днём / индиго ночью + маркер солнца/луны + длительность)
+    # 5. Шкала СВЕТОВОГО ДНЯ
     daylight_pct = int(getattr(data, "daylight_pct", 50))
     daylight_lbl = str(getattr(data, "daylight_label", "08:00"))
     bx0, by0, bw, bh_bar = 8, 161, 224, 9
@@ -604,7 +578,7 @@ def render_minecraft_weather_gif(data, ui_lang: str = "ru", encode_gif_fn=None) 
     d.rectangle((mx - 3, by0 - 1, mx + 3, by0 + bh_bar + 1), fill=(255, 244, 162, 255) if is_day else (216, 230, 255, 255), outline=(14, 18, 30, 255))
     _draw_pixel_text(d, SIZE // 2, by0 - 5, daylight_lbl, scale=1, fill=(255, 242, 178, 255) if is_day else (196, 214, 255, 255), align="center")
 
-    # 8. 6-слотовый хотбар Minecraft = Почасовой прогноз на 6 часов
+    # 6. 6-слотовый хотбар Minecraft
     hb_x0, hb_y0, sw, sh, gap = 6, 174, 36, 56, 2
     labels = (data.next_hours_labels or ["06", "07", "08", "09", "10", "11"])[:6]
     probs = (data.next_hours_prob or [0] * 6)[:6]
@@ -629,27 +603,57 @@ def render_minecraft_weather_gif(data, ui_lang: str = "ru", encode_gif_fn=None) 
             bw_p = max(4, int((sw - 6) * min(100, pr) / 100))
             d.rectangle((sx + 3, sy + sh - 5, sx + 3 + bw_p, sy + sh - 3), fill=bc)
 
-    # 9. 8 кадров живой независимой анимации
+    # Поверхностный HUD слой (температура + правая карточка инфографики), рисуется поверх облаков!
+    hud = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hud)
+    hd.rounded_rectangle((154, 26, 235, 86), radius=5, fill=(10, 18, 36, 220), outline=(74, 126, 188, 255), width=1)
+    _px(hd, 80, 17, (86, 206, 255, 255), 4, 1)
+    _px(hd, 79, 19, (86, 206, 255, 255), 5, 1)
+    _px(hd, 80, 21, (56, 168, 232, 255), 3, 1)
+    _draw_pixel_text(hd, 174, 34, f"{data.wind_ms:.1f}", scale=2, fill=(242, 248, 255, 255))
+    _px(hd, 81, 26, (56, 189, 248, 255), 1, 1)
+    _px(hd, 80, 27, (56, 189, 248, 255), 3, 3)
+    _px(hd, 81, 28, (176, 238, 255, 255), 1, 1)
+    _draw_pixel_text(hd, 174, 52, f"{int(data.humidity)}%", scale=2, fill=(156, 224, 255, 255))
+    aqi_c = (74, 222, 128, 255) if aqi_val <= 40 else ((250, 204, 21, 255) if aqi_val <= 70 else (248, 113, 113, 255))
+    _px(hd, 80, 35, aqi_c, 3, 2)
+    _px(hd, 79, 37, aqi_c, 3, 2)
+    _draw_pixel_text(hd, 174, 70, f"{int(aqi_val)}", scale=2, fill=aqi_c)
+    hd.text((210, 71), "AQI", font=f_sm, fill=(148, 176, 208, 255))
+
+    t_int = int(round(data.temp_c))
+    f_int = int(round(data.feels_like_c))
+    t_str = f"{t_int:+d}°" if t_int != 0 else "0°"
+    t_scale = 4 if len(t_str) >= 4 else 5
+    _draw_pixel_text(hd, 10, 32, t_str, scale=t_scale, fill=(255, 255, 255, 255))
+    _text_out(hd, (10, 74), tr(lg, "w_feels"), f_sm, (196, 222, 248, 255), thick=1)
+    _draw_pixel_text(hd, 50, 74, f"{f_int:+d}°" if f_int != 0 else "0°", scale=2, fill=(232, 244, 255, 255))
+
+    # 7. 12 МАТЕМАТИЧЕСКИ БЕСШОВНЫХ КАДРОВ (H_SPAN=60, W_SPAN=120 — все шаги точно делят H_SPAN/W_SPAN на 12!)
     frames: list[Image.Image] = []
-    particles = [(10, 22), (26, 34), (44, 18), (60, 28), (74, 16), (18, 52), (38, 48), (54, 56), (68, 44), (82, 52), (14, 64), (48, 62)]
-    for fi in range(8):
+    # 12 частиц со строго равномерным покрытием, чтобы при шаге 5 или 10 px/кадр цикл был 100% невидимым
+    particles = [
+        (8, 2), (24, 14), (40, 26), (56, 38), (72, 50), (88, 8),
+        (16, 32), (32, 44), (48, 56), (64, 18), (80, 30), (102, 46),
+    ]
+    for fi in range(N_FRAMES):
+        t = fi / N_FRAMES * math.tau
         fr = base.copy()
-        # В грозу: мягкая подсветка неба на пиках 2-х разных молний (кадры 2 и 5)
-        if biome == "storm" and fi in (2, 5):
+        if biome == "storm" and fi in (2, 8):
             flash = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
             ImageDraw.Draw(flash).rectangle((0, 24, SIZE, 146), fill=(182, 198, 255, 48))
             fr = Image.alpha_composite(fr, flash)
         fd = ImageDraw.Draw(fr)
 
-        # В грозу ели качаются от ветра!
+        # В грозу ели плавно качаются по синусоиде (период 12 -> без рывка!)
         if biome == "storm":
-            sway = 1 if fi in (1, 2, 5, 6) else 0
+            sway = int(round(math.sin(t)))
             for tx, tt in ((7, 7), (18, 6), (29, 7), (41, 5), (82, 6), (114, 6)):
                 _draw_spruce(fd, tx, ground_y, tt, snowy=False, is_day=is_day, sway=sway)
 
-        # Солнце / луна + звёзды
+        # Солнце / луна + звёзды (период 3 и 4 — точно делят 12!)
         if is_day and biome in ("plains", "desert", "autumn"):
-            pulse = 1 if fi in (1, 2, 5, 6) else 0
+            pulse = 1 if math.sin(t) > 0.25 else 0
             _px(fd, 60 - pulse, 14 - pulse, (255, 232, 118, 85), 10 + pulse * 2, 10 + pulse * 2)
             _px(fd, 62, 16, (255, 224, 68, 255), 6, 6)
             _px(fd, 63, 17, (255, 248, 178, 255), 4, 4)
@@ -658,30 +662,34 @@ def render_minecraft_weather_gif(data, ui_lang: str = "ru", encode_gif_fn=None) 
             _px(fd, 61, 17, (198, 212, 236, 255), 2, 2)
             _px(fd, 63, 19, (184, 198, 224, 255), 2, 2)
             for k, (sx, sy) in enumerate(((22, 16), (48, 24), (54, 14), (72, 26), (38, 46), (66, 42))):
-                col_s = (255, 252, 215, 255) if (fi + k * 2) % 3 == 0 else (128, 156, 206, 200)
+                col_s = (255, 252, 215, 255) if (fi + k * 2) % 4 == 0 else (128, 156, 206, 200)
                 _px(fd, sx, sy, col_s, 1, 1)
 
-        # Облако плывёт плавно в ОДНУ сторону (слева направо, не дёргается туда-сюда!)
+        # Бесконечно плывущие облака: 2 облака с шагом 60 px, двигаются по +5 px/кадр -> за 12 кадров ровно +60 px = 0 стыка!
         if biome != "desert":
             dark = biome in ("storm", "swamp")
             cl_hi = (176, 190, 214, 255) if dark else (246, 250, 255, 255)
             cl_sh = (94, 108, 134, 255) if dark else (164, 184, 214, 255)
-            gx_c = 46 + fi * 2
-            if gx_c < 64:
+            for c_off in (0, 60):
+                gx_c = (c_off + fi * 5) % 120 - 12
                 _px(fd, gx_c + 1, 31, cl_sh, 14, 2)
                 _px(fd, gx_c, 28, cl_hi, 16, 3)
                 _px(fd, gx_c + 3, 26, cl_hi, 9, 2)
 
         _draw_cabin(fd, ox=92, by=ground_y, biome=biome, is_day=is_day, fi=fi)
-        _draw_mob_lifelike(fd, biome, is_day, ground_y, fi)
+        _draw_mob_seamless(fd, biome, is_day, ground_y, fi)
 
-        # Погодные частицы
+        # Накладываем чёткий HUD поверх проплывающих облаков!
+        fr = Image.alpha_composite(fr, hud)
+        fd = ImageDraw.Draw(fr)
+
+        # Идеально бесшовные погодные частицы (H_SPAN = 60, dy = 5 или 10 -> 12*5=60, 12*10=120!)
         if biome == "snowy_taiga":
             for k, (px0, py0) in enumerate(particles):
-                spd = 7 if k % 2 == 0 else 4  # 2 слоя глубины!
-                fy = (py0 + fi * spd + k * 3) % 58 + 14
-                fx = (px0 + fi + int(math.sin((fi + k) * 0.7) * 2)) % 114
-                if fx >= 74 and fy <= 45:
+                dy = 5 if k % 2 == 0 else 10  # 2 слоя глубины, оба идеально зациклены на 12 кадрах!
+                fy = 13 + (py0 + fi * dy) % 60
+                fx = (px0 + int(round(math.sin(t + k) * 2))) % 116
+                if fx >= 75 and fy <= 44:
                     continue
                 if k % 3 == 0:
                     _px(fd, fx - 1, fy, (244, 250, 255, 255), 3, 1)
@@ -690,228 +698,240 @@ def render_minecraft_weather_gif(data, ui_lang: str = "ru", encode_gif_fn=None) 
                     _px(fd, fx, fy, (196, 232, 255, 255), 1, 1)
         elif biome in ("swamp", "storm"):
             for k, (px0, py0) in enumerate(particles):
-                ry = (py0 + fi * 10 + k * 4) % 58 + 14
-                rx = (px0 - fi * 2) % 114
-                if rx >= 74 and ry <= 45:
+                ry = 13 + (py0 + fi * 10) % 60
+                rx = (px0 - fi * 5) % 120
+                if rx >= 75 and ry <= 44:
                     continue
                 fd.line((rx * P, ry * P, (rx - 1) * P, (ry + 3) * P), fill=(86, 206, 255, 235), width=2)
-            # Брызги дождя на земле и крыше
-            for spx in (20 + fi * 9, 48 + (fi * 7) % 30, 96 + (fi * 3) % 14):
-                _px(fd, spx % 112, ground_y - 1, (164, 232, 255, 220), 1, 1)
-            # Многофазная ветвистая молния в 2 разных местах!
+            for k, sx0 in enumerate((18, 48, 98)):
+                if (fi + k) % 3 == 0:
+                    _px(fd, sx0 + (fi % 4) * 2, ground_y - 1, (164, 232, 255, 220), 1, 1)
             if biome == "storm":
                 if fi == 1:
-                    # Зарождение молнии (тусклый лидер)
-                    fd.line((124, 62, 118, 92, 126, 92, 120, 116), fill=(255, 246, 178, 160), width=2)
+                    fd.line((124, 62, 118, 92, 126, 92, 120, 116), fill=(255, 246, 178, 165), width=2)
                 elif fi == 2:
-                    # Главный удар + боковая ветка!
                     bolt = [(126, 62), (116, 90), (126, 90), (116, 128), (138, 84), (128, 84)]
                     fd.polygon(bolt, fill=(255, 242, 92, 255))
                     fd.line((124, 92, 138, 112), fill=(255, 250, 178, 255), width=2)
-                elif fi == 5:
-                    # Второй удар в другой части неба!
+                elif fi == 7:
+                    fd.line((74, 64, 70, 88, 76, 88, 70, 112), fill=(255, 246, 178, 165), width=2)
+                elif fi == 8:
                     bolt2 = [(76, 64), (68, 88), (76, 88), (68, 118), (86, 82), (78, 82)]
                     fd.polygon(bolt2, fill=(255, 248, 132, 255))
         elif biome == "autumn":
             lcols = [(238, 124, 34, 255), (250, 198, 44, 255), (206, 74, 32, 255)]
-            for k, (px0, py0) in enumerate(particles[:8]):
-                ly = (py0 + fi * 5 + k * 4) % 54 + 18
-                lx = (px0 + fi * 3 + int(math.sin((fi + k) * 1.1) * 3)) % 112
-                if lx >= 74 and ly <= 45:
+            for k, (px0, py0) in enumerate(particles[:9]):
+                ly = 13 + (py0 + fi * 5) % 60
+                lx = (px0 + fi * 10 + int(round(math.sin(t + k) * 2))) % 120
+                if lx >= 75 and ly <= 44:
                     continue
                 _px(fd, lx, ly, lcols[k % 3], 2 if (fi + k) % 2 == 0 else 1, 1)
         elif biome == "desert":
-            for k, (px0, py0) in enumerate(particles[:8]):
-                sy = (py0 + k * 3) % 44 + 28
-                sx = (px0 + fi * 6) % 114
-                if sx >= 74 and sy <= 45:
+            for k, (px0, py0) in enumerate(particles[:9]):
+                sy = 26 + (py0 % 44)
+                sx = (px0 + fi * 10) % 120
+                if sx >= 75 and sy <= 44:
                     continue
                 _px(fd, sx, sy, (248, 224, 152, 210), 2, 1)
 
         frames.append(fr.convert("RGB"))
 
-    return _encode_frames(frames, [175] * 8, encode_gif_fn=encode_gif_fn, colors=96)
+    return _encode_frames(frames, [150] * N_FRAMES, encode_gif_fn=encode_gif_fn, colors=96)
 
 
-# -------------------- ЭКРАН 2: ПОЛНОЭКРАННЫЙ РАДАР С РЕАЛЬНОЙ КАРТОЙ (БЕЗ КРУТЯШКИ!) --------------------
+# -------------------- ЭКРАН 2: WINDY-СТИЛЬ БЕСШОВНЫЙ РАДАР + ПОТОКИ ВЕТРА --------------------
 
-def _fetch_city_map_tile(lat: float, lon: float, zoom: int = 10) -> Image.Image | None:
-    """Скачивает и кэширует реальную карту города (ESRI World Dark Gray Base / OSM, без API-ключей)."""
+def _fetch_windy_basemap(lat: float, lon: float, zoom: int = 9) -> Image.Image:
+    """Скачивает и кэширует реальную рельефно-картографическую карту, точно центрированную на (lat, lon)."""
     n = 2 ** zoom
-    xtile = int((lon + 180.0) / 360.0 * n)
+    x_exact = (lon + 180.0) / 360.0 * n
     lat_rad = math.radians(lat)
-    ytile = int((1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n)
-    key = (zoom, xtile, ytile)
+    y_exact = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n
+    xtile, ytile = int(x_exact), int(y_exact)
+    fx, fy = x_exact - xtile, y_exact - ytile
+    # Подбираем 2×2 квадрат тайлов так, чтобы (lat, lon) оказался ровно в центре 240×240!
+    x0_t = xtile - (1 if fx < 0.5 else 0)
+    y0_t = ytile - (1 if fy < 0.5 else 0)
+    key = ("windy_c", zoom, x0_t, y0_t)
     if key in _MAP_TILE_CACHE:
         return _MAP_TILE_CACHE[key]
 
-    urls = [
-        f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ytile}/{xtile}",
-        f"https://tile.openstreetmap.org/{zoom}/{xtile}/{ytile}.png",
-    ]
     s = requests.Session()
     s.trust_env = False
-    for url in urls:
+    for tmpl in (
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    ):
         try:
-            r = s.get(url, headers={"User-Agent": "SmallTV-Ultra/2.0"}, timeout=5)
-            r.raise_for_status()
-            im = Image.open(io.BytesIO(r.content)).convert("RGB")
-            px = im.load()
-            out = Image.new("RGB", im.size)
+            canvas = Image.new("RGB", (512, 512))
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    url = tmpl.format(z=zoom, y=y0_t + dy, x=x0_t + dx)
+                    r = s.get(url, headers={"User-Agent": "SmallTV-Ultra/3.0"}, timeout=4)
+                    r.raise_for_status()
+                    t_im = Image.open(io.BytesIO(r.content)).convert("RGB")
+                    canvas.paste(t_im, (dx * 256, dy * 256))
+
+            cx_c = int((x_exact - x0_t) * 256)
+            cy_c = int((y_exact - y0_t) * 256)
+            cropped = canvas.crop((cx_c - 120, cy_c - 120, cx_c + 120, cy_c + 120))
+            px = cropped.load()
+            out = Image.new("RGB", (SIZE, SIZE))
             opx = out.load()
-            if "arcgisonline" in url:
-                for y in range(im.height):
-                    for x in range(im.width):
-                        r0, g0, b0 = px[x, y]
-                        lum = int(0.3 * r0 + 0.59 * g0 + 0.11 * b0)
-                        if lum < 32:
-                            opx[x, y] = (7, 19, 40)
-                        elif lum < 52:
-                            opx[x, y] = (18, 38, 68)
-                        elif lum < 68:
-                            opx[x, y] = (34, 68, 108)
-                        else:
-                            v = min(255, int(lum * 2.1))
-                            opx[x, y] = (v // 2, int(v * 0.78), v)
-            else:
-                for y in range(im.height):
-                    for x in range(im.width):
-                        r0, g0, b0 = px[x, y]
-                        if b0 > r0 + 12 and r0 < 200:
-                            opx[x, y] = (7, 19, 40)
-                        elif r0 > 245 and g0 > 245 and b0 > 245:
-                            opx[x, y] = (92, 152, 206)
-                        else:
-                            opx[x, y] = (20, 42, 72)
-            tile = out.resize((184, 184), Image.Resampling.LANCZOS)
-            _MAP_TILE_CACHE[key] = tile
-            return tile
+            for y in range(SIZE):
+                for x in range(SIZE):
+                    r0, g0, b0 = px[x, y]
+                    if b0 > r0 + 10 and b0 > 140:
+                        opx[x, y] = (int(r0 * 0.35), int(g0 * 0.58), int(b0 * 0.85))
+                    else:
+                        opx[x, y] = (int(r0 * 0.58), int(g0 * 0.70), int(b0 * 0.80))
+            _MAP_TILE_CACHE[key] = out
+            return out
         except Exception as exc:
-            logger.debug("Тайл карты %s недоступен: %s", url, exc)
-    return None
+            logger.debug("Windy basemap tile failed (%s): %s", tmpl, exc)
+
+    fb = Image.new("RGB", (SIZE, SIZE), (24, 58, 92))
+    _MAP_TILE_CACHE[key] = fb
+    return fb
 
 
-def _draw_organic_precip_front(
-    probs: list[int],
-    frame_idx: int,
-    cx_px: int,
-    cy_px: int,
-    rad_px: int,
-) -> Image.Image:
-    """Генерирует реалистичные рваные метео-фронты (как на настоящем доплеровском радаре) с плавным дрейфом по ветру."""
+def _windy_color(val: float) -> tuple[int, int, int, int]:
+    """Непрерывная цветовая шкала Windy (синий -> изумрудный зелёный -> лайм -> золотой янтарь -> оранжевый)."""
+    if val < 0.24:
+        return (24, 96, 168, int(max(0.0, (val - 0.08) / 0.16) * 85))
+    if val < 0.46:
+        t = (val - 0.24) / 0.22
+        return (int(24 + 24 * t), int(122 + 54 * t), int(84 - 22 * t), int(115 + 55 * t))
+    if val < 0.68:
+        t = (val - 0.46) / 0.22
+        return (int(48 + 166 * t), int(176 + 18 * t), int(62 - 24 * t), int(170 + 30 * t))
+    t = min(1.0, (val - 0.68) / 0.32)
+    return (int(214 + 34 * t), int(194 - 52 * t), int(38 - 10 * t), int(200 + 20 * t))
+
+
+def _build_seamless_windy_heatmap(fi: int, intensity: float) -> Image.Image:
+    """Строит 100% бесшовную непрерывную тепловую карту Windy (периодическое 2D поле на N_FRAMES=12)."""
+    gw, gh = 60, 60
+    phase = (fi / N_FRAMES) * math.tau
+    hm = Image.new("RGBA", (gw, gh))
+    px = hm.load()
+
+    # Интенсивность плавно масштабирует силу зелёно-жёлто-янтарных зон (из реальных данных Open-Meteo!)
+    gain = 0.32 + 0.72 * max(0.0, min(1.0, intensity))
+
+    for y in range(gh):
+        ny = (y / gh) * math.tau
+        for x in range(gw):
+            nx = (x / gw) * math.tau
+            # Сумма периодических волн с точным периодом 2π по времени -> кадр 11 бесшовно перетекает в кадр 0!
+            v1 = math.sin(nx * 1.0 - phase + math.cos(ny * 1.0 + 0.6))
+            v2 = math.cos(ny * 2.0 + nx * 1.0 - phase) * 0.55
+            v3 = math.sin(nx * 2.0 - ny * 1.0 + phase) * 0.35
+            raw = (v1 + v2 + v3 + 1.9) / 3.8  # 0..1
+            val = max(0.0, min(1.0, (raw ** 1.15) * gain))
+            px[x, y] = _windy_color(val)
+
+    return hm.resize((SIZE, SIZE), Image.Resampling.BICUBIC)
+
+
+def _draw_seamless_wind_streamlines(fi: int, wind_ms: float) -> Image.Image:
+    """Рисует фирменные белые потоки ветра Windy.com — 100% бесшовный 12-кадровый цикл!"""
     layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    max_p = max(probs) if probs else 0
-    if max_p < 12:
-        return layer
-
-    # Рисуем органические скопления мелких метео-пикселей (а не ровные кружки!) на сетке 2×2
     d = ImageDraw.Draw(layer)
-    drift_x = int((frame_idx - 3.5) * 3.2)
-    drift_y = int((frame_idx - 3.5) * -1.4)
+    streak_len = max(7.0, min(16.0, 6.0 + wind_ms * 1.1))
 
-    # 3 атмосферных фронта с рваными краями (несколько вытянутых ячеек вдоль линии фронта)
-    front_seeds = [
-        # (x_off, y_off, prob_idx, len_cells, angle)
-        (-42, -24, 0, 9, 0.75),
-        (-36, 26, 1, 11, -0.45),
-        (18, 22, 2, 8, -0.65),
-        (24, -18, 3, 6, 0.40),
-    ]
-    for fx, fy, pidx, count, ang in front_seeds:
-        pr = probs[pidx % len(probs)]
-        if pr < 15:
+    # 36 равномерно распределённых частиц с индивидуальной фазой (0..1), сдвигаемой ровно на 1/12 за кадр!
+    for i in range(36):
+        col = i % 6
+        row = i // 6
+        bx = 16 + col * 40 + (12 if row % 2 else 0)
+        by = 34 + row * 32 + ((col * 7) % 13)
+
+        # Периодическая фаза p in [0, 1): при fi = 12 возвращается в точное исходное значение!
+        p = ((i * 0.273) + fi / N_FRAMES) % 1.0
+        # Плавное появление и затухание (sin(pi * p) = 0 на краях -> 0 скачков!)
+        alpha = int(math.sin(p * math.pi) * 225)
+        if alpha < 18:
             continue
-        for c in range(count):
-            t = (c - count / 2.0) * 5.2
-            # Естественный изгиб и зернистость фронта
-            wobble = math.sin(c * 1.7 + pidx) * 6.0
-            px = cx_px + fx + drift_x + int(math.cos(ang) * t - math.sin(ang) * wobble)
-            py = cy_px + fy + drift_y + int(math.sin(ang) * t + math.cos(ang) * wobble)
 
-            # Ядро в середине фронта интенсивнее, края рваные и полупрозрачные
-            edge_factor = 1.0 - abs(c - count / 2.0) / (count / 1.6)
-            local_p = pr * (0.55 + 0.55 * max(0.0, edge_factor))
-            r_out = 9 if local_p >= 60 else 6
-            d.ellipse((px - r_out, py - r_out, px + r_out, py + r_out), fill=(74, 178, 232, 95))
-            if local_p >= 40:
-                d.ellipse((px - 6, py - 6, px + 6, py + 6), fill=(62, 222, 98, 175))
-            if local_p >= 68:
-                d.ellipse((px - 4, py - 4, px + 4, py + 4), fill=(248, 228, 56, 220))
-            if local_p >= 82:
-                d.ellipse((px - 2, py - 2, px + 2, py + 2), fill=(248, 118, 44, 240))
+        # Изогнутое направление ветра (юго-запад -> северо-восток с лёгким изгибом)
+        ang = -0.58 + math.sin(bx * 0.025 + by * 0.02) * 0.32
+        dist = (p - 0.5) * 34.0
+        hx = bx + math.cos(ang) * dist
+        hy = by + math.sin(ang) * dist
+        tx = hx - math.cos(ang) * streak_len
+        ty = hy - math.sin(ang) * streak_len
 
-    # Лёгкое размытие + пикселизация 2×2 для аутентичного доплеровского рельефа!
-    layer = layer.filter(ImageFilter.GaussianBlur(radius=1.1))
-    cmask = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(cmask).ellipse((cx_px - rad_px + 2, cy_px - rad_px + 2, cx_px + rad_px - 2, cy_px + rad_px - 2), fill=255)
-    r_ch, g_ch, b_ch, a_ch = layer.split()
-    return Image.merge("RGBA", (r_ch, g_ch, b_ch, ImageChops.multiply(a_ch, cmask)))
+        d.line((tx, ty, hx, hy), fill=(255, 255, 255, alpha), width=2)
+        d.ellipse((hx - 1, hy - 1, hx + 1, hy + 1), fill=(255, 255, 255, min(255, alpha + 30)))
+
+    return layer
 
 
 def render_radar_gif(data, ui_lang: str = "ru", encode_gif_fn=None) -> bytes:
-    """Рендерит 8-кадровый полноэкранный радар осадков с реальной картой города (без крутящегося луча)."""
+    """12-кадровый бесшовный полноэкранный радар в стиле Windy.com (карта + плавная тепловая карта + потоки ветра)."""
     lg = ui_lang if ui_lang in ("ru", "en", "zh") else "ru"
     is_cjk = lg == "zh"
-    f_title = _load_font(20, bold=True, cjk=is_cjk)
-    f_meta = _load_font(11, bold=True, cjk=is_cjk)
+    f_city = _load_font(13, bold=True, cjk=is_cjk)
+    f_sm = _load_font(10, bold=True, cjk=is_cjk)
 
     lat = float(getattr(data, "lat", 55.0084))
     lon = float(getattr(data, "lon", 82.9357))
     probs = (getattr(data, "next_hours_prob", None) or [0] * 6)[:6]
     max_p = max(probs) if probs else 0
     precip_mm = float(getattr(data, "precipitation_mm", 0.0))
+    wind_ms = float(getattr(data, "wind_ms", 3.5))
+    temp_int = int(round(float(getattr(data, "temp_c", 0.0))))
 
-    map_img = _fetch_city_map_tile(lat, lon, zoom=10)
-    cx_px, cy_px, rad_px = 120, 126, 82
-    cx, cy, rad = 60, 63, 41
+    basemap = _fetch_windy_basemap(lat, lon, zoom=9).convert("RGBA")
+    intensity = max(max_p / 100.0, min(1.0, precip_mm / 2.5))
 
-    base = Image.new("RGBA", (SIZE, SIZE), (6, 14, 30, 255))
-    d = ImageDraw.Draw(base)
+    # Верхний и нижний аккуратный HUD (в единой дизайн-системе SmallTV Studio)
+    hud = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    hd = ImageDraw.Draw(hud)
 
-    # Двойная пиксельная рамка + техно-метки
-    d.rectangle((4, 4, SIZE - 5, SIZE - 5), fill=(7, 16, 34, 255), outline=(66, 146, 232, 255), width=4)
-    d.rectangle((10, 10, SIZE - 11, SIZE - 11), outline=(22, 52, 92, 255), width=2)
-    for gy in (18, 22, 26, 32, 84, 88, 92):
-        _px(d, 7, gy, (44, 112, 182, 200), 1, 1)
-        _px(d, 112, gy, (44, 112, 182, 200), 1, 1)
-    for gx in (18, 22, 26, 90, 94, 98, 102):
-        _px(d, gx, 112, (44, 112, 182, 180), 1, 1)
+    # Тонкая верхняя полоса с городом, температурой и тегом WINDY / РАДАР
+    hd.rectangle((0, 0, SIZE, 26), fill=(6, 12, 24, 185))
+    hd.line((0, 26, SIZE, 26), fill=(86, 178, 242, 120), width=1)
+    _px(hd, 4, 4, (226, 244, 255, 255), 3, 4)
+    _px(hd, 5, 5, (14, 28, 52, 255), 1, 1)
+    _px(hd, 5, 8, (226, 244, 255, 255), 1, 2)
+    _text_out(hd, (19, 6), str(data.city)[:12], f_city, (248, 252, 255, 255), thick=1)
 
-    for g in range(18, SIZE - 16, 16):
-        d.line((g, 36, g, SIZE - 16), fill=(11, 26, 50, 255), width=1)
-        d.line((14, g, SIZE - 14, g), fill=(11, 26, 50, 255), width=1)
+    hd.rounded_rectangle((176, 4, 234, 22), radius=4, fill=(14, 34, 62, 225), outline=(74, 186, 248, 220), width=1)
+    _text_out(hd, (205, 7), tr(lg, "w_radar")[:6], f_sm, (176, 236, 255, 255), thick=1, anchor="ma")
 
-    # Реальная карта города в круге радара
-    if map_img is not None:
-        mask = Image.new("L", (184, 184), 0)
-        ImageDraw.Draw(mask).ellipse((10, 10, 174, 174), fill=255)
-        base.paste(map_img.convert("RGBA"), (cx_px - 92, cy_px - 92), mask)
+    # Метка города прямо в центре карты (как «Афины 5» на Windy!)
+    cx, cy = SIZE // 2, SIZE // 2 + 4
+    hd.ellipse((cx - 4, cy - 4, cx + 4, cy + 4), fill=(255, 255, 255, 245), outline=(10, 24, 46, 255), width=2)
+    _text_out(hd, (cx, cy - 19), str(data.city)[:12], f_sm, (255, 255, 255, 255), outline=(8, 14, 26, 255), thick=2, anchor="ma")
+    t_badge = f"{temp_int:+d}°" if temp_int != 0 else "0°"
+    _draw_pixel_text(hd, cx, cy + 8, t_badge, scale=2, fill=(255, 248, 200, 255), outline=(8, 14, 26, 255), align="center")
 
-    _text_out(d, (SIZE // 2, 11), tr(lg, "w_radar"), f_title, (242, 248, 255, 255), outline=(4, 10, 22, 255), thick=2, anchor="ma")
-    _draw_pixel_text(d, 16, 204, f"{max_p}%", scale=3, fill=(166, 232, 255, 255), outline=(4, 10, 22, 255))
-    mm_txt = f"{data.city[:10]} • {precip_mm:.1f}мм" if precip_mm > 0 else f"{data.city[:10]} • {tr(lg, 'w_dry')}"
-    _text_out(d, (SIZE - 16, 210), mm_txt, f_meta, (152, 202, 238, 255), outline=(4, 10, 22, 255), thick=1, anchor="ra")
+    # Нижняя панель Windy: цветовая шкала + % осадков + ветер м/с
+    hd.rectangle((0, 204, SIZE, SIZE), fill=(6, 12, 24, 195))
+    hd.line((0, 204, SIZE, 204), fill=(86, 178, 242, 110), width=1)
+    # Непрерывная полоска легенды Windy (синий -> зелёный -> жёлтый -> оранжевый)
+    for lx in range(8, 92):
+        frac = (lx - 8) / 84.0
+        col = _windy_color(0.18 + frac * 0.82)
+        hd.line((lx, 211, lx, 217), fill=(col[0], col[1], col[2], 255))
+    hd.rectangle((8, 211, 92, 217), outline=(180, 210, 236, 160), width=1)
+    mm_lbl = f"{precip_mm:.1f} мм/ч" if precip_mm > 0 else tr(lg, "w_dry")
+    _text_out(hd, (8, 222), mm_lbl, f_sm, (196, 226, 248, 255), thick=1)
 
-    # 8 кадров плавно дрейфующих реалистичных фронтов осадков поверх карты (БЕЗ крутяшки!)
+    # Пиксельный % осадков и ветер справа внизу
+    _draw_pixel_text(hd, 162, 212, f"{max_p}%", scale=2, fill=(138, 236, 255, 255), outline=(6, 10, 20, 255), align="right")
+    _draw_pixel_text(hd, 216, 212, f"{wind_ms:.1f}", scale=2, fill=(248, 252, 255, 255), outline=(6, 10, 20, 255), align="right")
+    hd.text((219, 216), tr(lg, "w_wind"), font=f_sm, fill=(148, 192, 226, 255))
+
     frames: list[Image.Image] = []
-    for fi in range(8):
-        fr = base.copy()
-        front = _draw_organic_precip_front(probs, fi, cx_px, cy_px, rad_px)
-        fr = Image.alpha_composite(fr, front)
-        fd = ImageDraw.Draw(fr)
-
-        # Пиксельная шкала колец и перекрестие поверх фронтов
-        for r_ring, col_r in ((rad, (84, 204, 252, 255)), (rad * 2 // 3, (46, 126, 188, 170)), (rad // 3, (46, 126, 188, 170))):
-            steps = r_ring * 8
-            for s in range(steps):
-                a = s * math.tau / steps
-                _px(fd, cx + int(round(math.cos(a) * r_ring)), cy + int(round(math.sin(a) * r_ring)), col_r, 1, 1)
-        fd.line((cx_px - rad_px, cy_px, cx_px + rad_px, cy_px), fill=(48, 132, 198, 165), width=2)
-        fd.line((cx_px, cy_px - rad_px, cx_px, cy_px + rad_px), fill=(48, 132, 198, 165), width=2)
-        # Мягкий пульсирующий маячок центра города
-        r_dot = 4 if fi in (0, 1, 4, 5) else 3
-        fd.ellipse((cx_px - r_dot, cy_px - r_dot, cx_px + r_dot, cy_px + r_dot), fill=(156, 252, 232, 255), outline=(14, 42, 68, 255))
-
+    for fi in range(N_FRAMES):
+        hm = _build_seamless_windy_heatmap(fi, intensity)
+        wind_layer = _draw_seamless_wind_streamlines(fi, wind_ms)
+        fr = Image.alpha_composite(basemap, hm)
+        fr = Image.alpha_composite(fr, wind_layer)
+        fr = Image.alpha_composite(fr, hud)
         frames.append(fr.convert("RGB"))
 
-    return _encode_frames(frames, [220] * 8, encode_gif_fn=encode_gif_fn, colors=128)
+    return _encode_frames(frames, [145] * N_FRAMES, encode_gif_fn=encode_gif_fn, colors=128)

@@ -1,4 +1,4 @@
-"""Веб-пульт SmallTV-Ultra v2.0: современный вкладчатый интерфейс + живая телеметрия RAM/TCP Turbo."""
+"""SmallTV-Ultra Studio v3.0 («Terminal & Toybox»): цифровой двойник кубика, Screen Studio, тесты источников и фильтруемые логи."""
 
 from __future__ import annotations
 
@@ -18,348 +18,528 @@ HTML_PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SmallTV-Ultra v2.0 • Control Center</title>
+<title>SmallTV-Ultra Studio • Terminal &amp; Toybox</title>
 <style>
   :root {
-    --bg: #060a12;
-    --surface: rgba(15, 23, 42, 0.86);
-    --surface-2: rgba(30, 41, 59, 0.65);
-    --border: rgba(148, 163, 184, 0.15);
-    --text: #f1f5f9;
-    --muted: #94a3b8;
+    --bg: #070a10;
+    --surface: #0e1420;
+    --surface-2: #151e2e;
+    --surface-3: #1b263b;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-hi: rgba(56, 189, 248, 0.45);
+    --text: #eef2f7;
+    --muted: #8b9bb4;
     --accent: #38bdf8;
     --green: #22c55e;
     --red: #ef4444;
     --amber: #f59e0b;
     --pink: #f472b6;
-    --violet: #a78bfa;
+    --mono: Consolas, "Cascadia Mono", ui-monospace, monospace;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     background:
-      radial-gradient(circle at 10% 0%, rgba(56,189,248,0.13), transparent 38%),
-      radial-gradient(circle at 92% 8%, rgba(34,197,94,0.10), transparent 35%),
+      radial-gradient(circle at 8% -5%, rgba(56,189,248,0.11), transparent 36%),
+      radial-gradient(circle at 95% 5%, rgba(34,197,94,0.08), transparent 32%),
       var(--bg);
     color: var(--text);
     min-height: 100vh;
-    padding: 18px 22px;
+    padding: 14px 18px 24px;
   }
-  .wrap { max-width: 1140px; margin: 0 auto; }
-  header {
-    display: flex; align-items: center; justify-content: space-between; gap: 14px;
-    margin-bottom: 16px; flex-wrap: wrap;
-    padding-bottom: 12px; border-bottom: 1px solid var(--border);
-  }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand-badge {
-    background: linear-gradient(135deg, #38bdf8, #22c55e);
-    color: #04121f; font-weight: 800; font-size: 12px;
-    padding: 4px 8px; border-radius: 8px; letter-spacing: 0.03em;
-  }
-  .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
-  .brand p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
 
-  .telemetry { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
-    background: var(--surface); border: 1px solid var(--border);
+  /* ---------- COMPACT STUDIO HEADER ---------- */
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 14px; margin-bottom: 14px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
   }
-  .pill.turbo { border-color: rgba(34,197,94,0.45); color: #86efac; background: rgba(34,197,94,0.11); }
+  .h-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .logo-mark {
+    width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
+    background: linear-gradient(135deg, #0ea5e9, #22c55e);
+    display: grid; place-items: center; font-weight: 900; font-size: 13px; color: #04121f;
+    box-shadow: 0 4px 14px rgba(14,165,233,0.3);
+  }
+  .h-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .h-title h1 { margin: 0; font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
+  .ver-tag {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    padding: 2px 6px; border-radius: 6px;
+    background: rgba(34,197,94,0.14); color: #86efac; border: 1px solid rgba(34,197,94,0.35);
+  }
+  .h-tele {
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .h-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .lang-seg {
+    display: inline-flex; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 9px; padding: 2px; gap: 2px;
+  }
+  .lang-seg button {
+    border: none; background: transparent; color: var(--muted);
+    padding: 4px 8px; border-radius: 7px; font-size: 11px; font-weight: 700;
+  }
+  .lang-seg button.active { background: var(--accent); color: #04121f; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600;
+    background: var(--bg); border: 1px solid var(--border); cursor: default;
+  }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
   .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
   .dot.err { background: var(--red); box-shadow: 0 0 8px var(--red); }
 
-  .lang-switch {
-    display: inline-flex; background: var(--surface); border: 1px solid var(--border);
-    border-radius: 999px; padding: 2px; gap: 2px;
-  }
-  .lang-switch button {
-    padding: 4px 9px; border-radius: 999px; border: none;
-    background: transparent; font-size: 11px; color: var(--muted);
-  }
-  .lang-switch button.active { background: var(--accent); color: #04121f; }
-
-  .layout {
-    display: grid;
-    grid-template-columns: 296px 1fr;
-    gap: 16px;
-    align-items: start;
-  }
-  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
-
-  .dock { display: grid; gap: 14px; }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 16px;
-    backdrop-filter: blur(12px);
-  }
-  .card h2 {
-    margin: 0 0 12px; font-size: 14px; font-weight: 700;
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .sub-note { font-size: 11px; color: var(--muted); font-weight: 500; }
-
-  .preview-box {
-    width: 240px; height: 240px; margin: 0 auto 10px;
-    border-radius: 14px; overflow: hidden;
-    background: #080d18; border: 2px solid #1e293b;
-    box-shadow: 0 16px 36px rgba(0,0,0,0.5);
-    display: flex; align-items: center; justify-content: center;
-  }
-  .preview-box img {
-    width: 100%; height: 100%; object-fit: cover; display: block;
-    image-rendering: pixelated;
-  }
-  .preview-caption {
-    text-align: center; font-size: 12px; color: var(--muted);
-    margin-bottom: 12px; min-height: 16px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-
   button {
     cursor: pointer; border: 1px solid var(--border);
     background: var(--surface-2); color: var(--text);
-    padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 600;
-    transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    padding: 7px 12px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    transition: all 0.12s ease;
   }
-  button:hover { background: rgba(51, 65, 85, 0.9); border-color: rgba(148,163,184,0.35); }
+  button:hover { background: var(--surface-3); border-color: rgba(148,163,184,0.32); }
   button:active { transform: translateY(1px); }
-  button.primary { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.45); color: #bae6fd; }
+  button.primary { background: rgba(56,189,248,0.16); border-color: var(--border-hi); color: #bae6fd; }
   button.primary:hover { background: rgba(56,189,248,0.26); }
   button.active { background: var(--accent); border-color: var(--accent); color: #04121f; }
-  button.green { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
-  button.amber { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #fde68a; }
-  button.pink { background: rgba(244,114,182,0.16); border-color: rgba(244,114,182,0.45); color: #fbcfe8; }
-
-  .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
-
-  .tabs {
-    display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap;
-    background: var(--surface); padding: 5px; border-radius: 13px; border: 1px solid var(--border);
+  button.green { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
+  button.amber { background: rgba(245,158,11,0.15); border-color: rgba(245,158,11,0.45); color: #fde68a; }
+  button.pink { background: rgba(244,114,182,0.15); border-color: rgba(244,114,182,0.45); color: #fbcfe8; }
+  button.danger { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: #fecaca; }
+  button.dirty-glow {
+    background: linear-gradient(135deg, #f59e0b, #fbbf24);
+    border-color: #fde68a; color: #1c1002;
+    box-shadow: 0 0 18px rgba(245,158,11,0.42);
   }
-  .tabs button {
-    flex: 1; min-width: 120px; border: none; background: transparent;
-    color: var(--muted); padding: 8px 12px; border-radius: 9px; font-size: 13px;
+  button.sm { padding: 5px 9px; font-size: 11.5px; border-radius: 8px; }
+
+  /* ---------- MAIN 2-COLUMN STUDIO GRID ---------- */
+  .studio { display: grid; grid-template-columns: 292px 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 880px) { .studio { grid-template-columns: 1fr; } }
+
+  /* ---------- LEFT COLUMN: DIGITAL TWIN ---------- */
+  .twin-col { display: grid; gap: 12px; position: sticky; top: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 14px;
   }
-  .tabs button:hover { color: var(--text); background: rgba(255,255,255,0.04); }
-  .tabs button.active { background: var(--accent); color: #04121f; font-weight: 700; }
+  .card h2 {
+    margin: 0 0 11px; font-size: 13px; font-weight: 700; color: #f8fafc;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .sub { font-size: 11px; color: var(--muted); font-weight: 500; }
 
-  .tab-pane { display: none; gap: 14px; }
-  .tab-pane.active { display: grid; }
+  /* Hardware Cube Bezel */
+  .cube-chassis {
+    background: linear-gradient(145deg, #1a2334, #0b101a);
+    border: 2px solid #26334a; border-radius: 20px;
+    padding: 12px; margin: 0 auto 10px; width: 264px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .cube-screen {
+    position: relative; width: 236px; height: 236px; margin: 0 auto;
+    border-radius: 12px; overflow: hidden; background: #05080f;
+    border: 2px solid #04070d; cursor: pointer;
+  }
+  .cube-screen img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+    image-rendering: pixelated;
+  }
+  .inspector-layer {
+    position: absolute; inset: 0; display: none; pointer-events: none;
+    background:
+      linear-gradient(rgba(56,189,248,0.16) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(56,189,248,0.16) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .inspector-layer.on { display: block; }
+  .inspector-badge {
+    position: absolute; bottom: 6px; left: 6px; right: 6px;
+    background: rgba(6, 10, 18, 0.86); border: 1px solid rgba(56,189,248,0.5);
+    border-radius: 7px; padding: 4px 7px;
+    font-family: var(--mono); font-size: 10px; color: #bae6fd;
+  }
+  .twin-tools { display: flex; gap: 6px; margin-bottom: 10px; }
+  .twin-tools button { flex: 1; font-size: 11px; padding: 6px 8px; }
 
-  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  /* Mini Timeline */
+  .timeline-box {
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 10px;
+  }
+  .tl-top { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 5px; }
+  .tl-bar { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+  .tl-bar > span { display: block; height: 100%; background: linear-gradient(90deg, #38bdf8, #22c55e); transition: width 0.4s ease; }
+
+  .brt-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 9px; }
+  .brt-presets button { padding: 5px; font-size: 11px; }
+
+  /* ---------- RIGHT COLUMN: 5-TAB WORKSPACE ---------- */
+  .nav-tabs {
+    display: flex; gap: 5px; margin-bottom: 12px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border);
+    padding: 5px; border-radius: 12px;
+  }
+  .nav-tabs button {
+    flex: 1; min-width: 108px; border: none; background: transparent;
+    color: var(--muted); padding: 8px 10px; border-radius: 8px; font-size: 12.5px;
+  }
+  .nav-tabs button:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .nav-tabs button.active { background: var(--accent); color: #04121f; font-weight: 700; }
+
+  .pane { display: none; gap: 12px; }
+  .pane.active { display: grid; }
+
+  /* Mode Cards */
+  .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   @media (max-width: 640px) { .modes { grid-template-columns: 1fr 1fr; } }
   .mode-btn {
-    padding: 12px 10px; text-align: left; display: flex; flex-direction: column; gap: 3px;
+    padding: 11px 10px; text-align: left; display: flex; flex-direction: column; gap: 3px;
   }
   .mode-btn small { font-size: 11px; font-weight: 500; opacity: 0.72; }
 
-  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .instant-strip { display: flex; gap: 7px; flex-wrap: wrap; }
+  .instant-strip button { flex: 1; min-width: 105px; }
+
+  /* Screen Studio Drag-and-Drop Carousel */
+  .carousel-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; }
+  @media (max-width: 680px) { .carousel-list { grid-template-columns: 1fr 1fr; } }
+  .slide-card {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 11px;
+    padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    cursor: grab; transition: border-color 0.15s, opacity 0.15s;
+  }
+  .slide-card.dragging { opacity: 0.45; border-color: var(--accent); }
+  .slide-card.off { opacity: 0.48; }
+  .slide-thumb {
+    width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden;
+    background: #060911; border: 1px solid var(--border);
+  }
+  .slide-thumb img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+  .slide-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 700; }
+  .slide-actions { display: flex; gap: 4px; align-items: center; }
+  .slide-actions button { padding: 3px 6px; font-size: 10px; }
+
+  /* Form & Context Helpers */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
   @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .hint { font-size: 10.5px; color: #64748b; margin-top: 4px; line-height: 1.35; }
   input, select, textarea {
-    width: 100%; background: rgba(6, 10, 18, 0.85); color: var(--text);
-    border: 1px solid var(--border); border-radius: 10px;
-    padding: 8px 10px; font-size: 13px; font-family: inherit;
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 9px;
+    padding: 7px 10px; font-size: 12.5px; font-family: inherit;
   }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--border-hi); }
   input[type="range"] { padding: 0; accent-color: var(--accent); }
-  textarea { resize: vertical; min-height: 58px; }
+  textarea { resize: vertical; min-height: 56px; }
+  .chk-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-top: 8px; }
+  .chk-row input { width: auto; }
 
-  .checkbox-line { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 8px; }
-  .checkbox-line input { width: auto; }
-
-  .stat { margin-bottom: 9px; }
-  .stat-top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
-  .bar { height: 8px; border-radius: 99px; background: rgba(30,41,59,0.9); overflow: hidden; }
-  .bar > span { display: block; height: 100%; border-radius: 99px; transition: width 0.3s ease; }
-  .pet-badge {
-    font-size: 11px; padding: 3px 9px; border-radius: 999px; font-weight: 700;
-    background: rgba(56,189,248,0.16); color: #7dd3fc;
+  .test-out {
+    margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-family: var(--mono);
+    font-size: 11px; background: var(--bg); border: 1px solid var(--border);
+    color: var(--muted); display: none;
   }
-  .perks { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 12px; }
-  .perk {
+  .test-out.show { display: block; }
+  .test-out.ok { border-color: rgba(34,197,94,0.4); color: #86efac; }
+  .test-out.err { border-color: rgba(239,68,68,0.4); color: #fca5a5; }
+
+  .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .chip {
     font-size: 11px; padding: 3px 9px; border-radius: 999px;
-    border: 1px solid var(--border); color: var(--muted); opacity: 0.55;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
   }
-  .perk.unlocked { border-color: rgba(250,204,21,0.55); color: #fde047; background: rgba(250,204,21,0.12); opacity: 1; }
+  .chip:hover { color: var(--text); border-color: var(--border-hi); }
 
-  .sys-stats {
-    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
+  /* Pet Lab */
+  .stat { margin-bottom: 8px; }
+  .stat-top { display: flex; justify-content: space-between; font-size: 11.5px; margin-bottom: 3px; }
+  .bar { height: 7px; border-radius: 99px; background: var(--bg); overflow: hidden; }
+  .bar > span { display: block; height: 100%; border-radius: 99px; transition: width 0.3s ease; }
+  .wardrobe { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 12px; }
+  .slot-item {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px; text-align: center; opacity: 0.5;
   }
-  @media (max-width: 680px) { .sys-stats { grid-template-columns: 1fr 1fr; } }
-  .sys-box {
-    background: rgba(6, 10, 18, 0.7); border: 1px solid var(--border);
-    border-radius: 12px; padding: 10px 12px;
-  }
-  .sys-box .k { font-size: 11px; color: var(--muted); }
-  .sys-box .v { font-size: 16px; font-weight: 700; margin-top: 3px; color: #f8fafc; }
+  .slot-item.unlocked { opacity: 1; border-color: rgba(250,204,21,0.55); background: rgba(250,204,21,0.08); }
+  .slot-item .ico { font-size: 18px; }
+  .slot-item .nm { font-size: 11px; font-weight: 700; margin-top: 2px; }
+  .slot-item .lv { font-size: 10px; color: var(--muted); }
 
+  /* Telemetry & Filterable Logs */
+  .tele-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  @media (max-width: 680px) { .tele-grid { grid-template-columns: 1fr 1fr; } }
+  .tele-box {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px;
+  }
+  .tele-box .k { font-size: 10.5px; color: var(--muted); }
+  .tele-box .v { font-family: var(--mono); font-size: 15px; font-weight: 700; margin-top: 2px; }
+
+  .log-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  .log-controls input { flex: 1; min-width: 140px; padding: 5px 9px; font-size: 12px; }
   .logs {
-    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px;
-    background: rgba(4, 7, 14, 0.9); border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px; max-height: 220px; overflow-y: auto;
-    line-height: 1.55; color: #cbd5e1;
+    font-family: var(--mono); font-size: 11.5px; background: #05080f;
+    border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+    max-height: 230px; overflow-y: auto; line-height: 1.55; color: #cbd5e1;
   }
+  .log-err { color: #f87171; }
+  .log-warn { color: #fbbf24; }
+  .log-info { color: #cbd5e1; }
+
+  /* Unsaved Changes Floating Bar */
+  .unsaved-bar {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: #171c28; border: 1px solid rgba(245,158,11,0.65);
+    padding: 9px 14px; border-radius: 12px; z-index: 40;
+    display: flex; align-items: center; gap: 12px;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.6);
+    opacity: 0; pointer-events: none; transition: all 0.2s ease;
+  }
+  .unsaved-bar.show { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+
+  /* Slide-Over Message Drawer */
+  .drawer-backdrop {
+    position: fixed; inset: 0; background: rgba(2, 6, 14, 0.72);
+    z-index: 50; display: none; justify-content: flex-end;
+  }
+  .drawer-backdrop.open { display: flex; }
+  .drawer {
+    width: 390px; max-width: 96vw; height: 100%; background: var(--surface);
+    border-left: 1px solid var(--border); padding: 18px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .drawer-preview {
+    width: 220px; height: 220px; margin: 0 auto; border-radius: 12px;
+    overflow: hidden; border: 2px solid #26334a; background: #05080f;
+  }
+  .drawer-preview img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+
   .toast {
-    position: fixed; bottom: 18px; right: 18px; z-index: 30;
-    background: #0f172a; border: 1px solid rgba(56,189,248,0.55);
-    color: #e0f2fe; padding: 10px 15px; border-radius: 12px;
-    font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none;
+    position: fixed; bottom: 16px; right: 16px; z-index: 60;
+    background: #0f172a; border: 1px solid var(--border-hi);
+    color: #e0f2fe; padding: 9px 14px; border-radius: 10px;
+    font-size: 12.5px; font-weight: 600; opacity: 0; pointer-events: none;
     transform: translateY(10px); transition: all 0.2s ease;
-    box-shadow: 0 12px 28px rgba(0,0,0,0.45);
   }
   .toast.show { opacity: 1; transform: translateY(0); }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <!-- КОМПАКТНАЯ ШАПКА -->
   <header>
-    <div class="brand">
-      <span class="brand-badge">v2.0 RAM</span>
-      <div>
-        <h1 data-i18n="brandTitle">SmallTV-Ultra • Центр управления</h1>
-        <p id="subtitle">Подключение…</p>
+    <div class="h-left">
+      <div class="logo-mark">STV</div>
+      <div style="min-width:0">
+        <div class="h-title">
+          <h1 data-i18n="brandTitle">SmallTV-Ultra Studio</h1>
+          <span class="ver-tag">v3.0 RAM</span>
+        </div>
+        <div class="h-tele" id="headerTele">Подключение…</div>
       </div>
     </div>
-    <div class="telemetry">
-      <div class="lang-switch" id="langSwitch">
+    <div class="h-right">
+      <div class="lang-seg" id="langSwitch">
         <button data-lang="ru" onclick="setUiLang('ru')">RU</button>
         <button data-lang="en" onclick="setUiLang('en')">EN</button>
         <button data-lang="zh" onclick="setUiLang('zh')">中文</button>
       </div>
-      <div class="pill"><span class="dot" id="devDot"></span><span id="devStatus">—</span></div>
-      <div class="pill turbo" id="transportPill">⚡ RAM Direct</div>
-      <div class="pill" id="moexPill">—</div>
+      <div class="status-pill" id="statusPill" title="—">
+        <span class="dot" id="devDot"></span><span id="devStatus">—</span>
+      </div>
+      <button id="airToggleBtn" onclick="togglePauseAir()">⏸ Пауза</button>
+      <button class="primary" data-i18n="btnOpenMsg" onclick="openMsgDrawer()">💬 Сообщение</button>
     </div>
   </header>
 
-  <div class="layout">
-    <!-- Левый док: живой экран кубика + мгновенные кнопки + яркость -->
-    <div class="dock">
+  <div class="studio">
+    <!-- ЛЕВАЯ КОЛОНКА: ЦИФРОВОЙ ДВОЙНИК КУБИКА -->
+    <aside class="twin-col">
       <section class="card">
-        <h2><span data-i18n="cardScreen">Экран кубика</span><span class="sub-note" id="previewLabel">—</span></h2>
-        <div class="preview-box">
-          <img id="previewImg" src="/api/preview" alt="SmallTV Preview">
+        <h2>
+          <span data-i18n="twinTitle">Двойник кубика</span>
+          <span class="sub" id="previewLabel">—</span>
+        </h2>
+        <div class="cube-chassis">
+          <div class="cube-screen" title="Клик — принудительно обновить экран" onclick="forceRefreshActive()">
+            <img id="previewImg" src="/api/preview" alt="SmallTV Screen">
+            <div class="inspector-layer" id="inspectorLayer">
+              <div class="inspector-badge" id="inspectorInfo">240×240 RGB565 · TCP Turbo</div>
+            </div>
+          </div>
         </div>
-        <div class="preview-caption" id="previewMeta">—</div>
-        <div class="quick-grid">
-          <button class="green" data-i18n="btnWeatherNow" onclick="trigger('show_weather')">⛏ Погода MC</button>
-          <button class="primary" data-i18n="btnRadarNow" onclick="trigger('show_radar')">📡 Радар</button>
-          <button class="primary" data-i18n="btnChartNow" onclick="trigger('show_chart')">📈 График</button>
-          <button class="primary" data-i18n="btnNewsNow" onclick="trigger('show_news')">📰 Новость</button>
-          <button data-i18n="btnBoardNow" onclick="trigger('show_board')">📊 Сводка 2×2</button>
-          <button data-i18n="btnPetNow" onclick="trigger('show_pet')">🐂 Питомец</button>
+        <div class="twin-tools">
+          <button id="inspectorBtn" onclick="toggleInspector()">🔍 Инспектор</button>
+          <button onclick="downloadSnapshot()">📸 Снимок</button>
+        </div>
+        <div class="timeline-box">
+          <div class="tl-top">
+            <span id="tlKind">Эфир: —</span>
+            <span id="tlCountdown" style="font-family:var(--mono);color:var(--accent)">—</span>
+          </div>
+          <div class="tl-bar"><span id="tlProgress" style="width:0%"></span></div>
         </div>
       </section>
 
       <section class="card">
-        <h2><span data-i18n="cardBrightness">Яркость экрана</span><span id="brtVal">80%</span></h2>
+        <h2><span data-i18n="cardBrightness">Яркость</span><span id="brtVal" style="font-family:var(--mono)">80%</span></h2>
         <input type="range" id="brtRange" min="5" max="100" step="1" value="80"
                oninput="document.getElementById('brtVal').textContent=this.value+'%'"
                onchange="applyBrightness()">
-        <div class="checkbox-line">
-          <input type="checkbox" id="nightMode" onchange="applyBrightness()">
-          <label for="nightMode" data-i18n="lblNightMode" style="margin:0;color:var(--text)">Ночной режим (00:00–08:00)</label>
+        <div class="brt-presets">
+          <button id="brtAutoBtn" onclick="setBrtPreset('auto')">🌗 Авто</button>
+          <button onclick="setBrtPreset('day')">☀ День</button>
+          <button onclick="setBrtPreset('night')">🌙 Ночь</button>
         </div>
-        <div class="checkbox-line">
+        <div class="chk-row">
           <input type="checkbox" id="autostartChk" onchange="toggleAutostart()">
           <label for="autostartChk" data-i18n="lblAutostart" style="margin:0;color:var(--text)">Автозапуск с Windows (в трей)</label>
         </div>
       </section>
-    </div>
+    </aside>
 
-    <!-- Правая рабочая область со вкладками -->
-    <div>
-      <nav class="tabs" id="mainTabs">
-        <button class="active" data-tab="overview" data-i18n="tabOverview" onclick="switchTab('overview')">Режимы и Экран</button>
-        <button data-tab="feeds" data-i18n="tabFeeds" onclick="switchTab('feeds')">Погода, Биржи, Новости</button>
+    <!-- ПРАВАЯ ОБЛАСТЬ: 5 РАЗДЕЛОВ STUDIO -->
+    <main>
+      <nav class="nav-tabs" id="mainTabs">
+        <button class="active" data-tab="overview" data-i18n="tabOverview" onclick="switchTab('overview')">Обзор</button>
+        <button data-tab="screens" data-i18n="tabScreens" onclick="switchTab('screens')">Экраны</button>
+        <button data-tab="sources" data-i18n="tabSources" onclick="switchTab('sources')">Источники</button>
         <button data-tab="pet" data-i18n="tabPet" onclick="switchTab('pet')">Тамагочи</button>
-        <button data-tab="system" data-i18n="tabSystem" onclick="switchTab('system')">Кубик и Журнал</button>
+        <button data-tab="device" data-i18n="tabDevice" onclick="switchTab('device')">Устройство и Лог</button>
       </nav>
 
-      <!-- ВКЛАДКА 1: РЕЖИМЫ И БЫСТРОЕ СООБЩЕНИЕ -->
-      <div class="tab-pane active" id="pane-overview">
+      <!-- 1. ОБЗОР (LIVE DECK) -->
+      <div class="pane active" id="pane-overview">
         <section class="card">
-          <h2><span data-i18n="cardMode">Активный режим работы</span><span class="sub-note" id="nextNews">—</span></h2>
+          <h2><span data-i18n="cardMode">Постоянный режим эфира</span><span class="sub" id="nextNews">—</span></h2>
           <div class="modes">
             <button class="mode-btn" data-mode="weather" onclick="setMode('weather')">
               <span data-i18n="modeWeather">⛏ Погода Minecraft</span>
-              <small data-i18n="modeWeatherSub">6 биомов, свет, хотбар</small>
+              <small data-i18n="modeWeatherSub">6 бесшовных биомов + свет</small>
             </button>
             <button class="mode-btn" data-mode="radar" onclick="setMode('radar')">
-              <span data-i18n="modeRadar">📡 Радар осадков</span>
-              <small data-i18n="modeRadarSub">Карта города и фронты</small>
+              <span data-i18n="modeRadar">🌬 Радар Windy</span>
+              <small data-i18n="modeRadarSub">Карта + потоки ветра</small>
+            </button>
+            <button class="mode-btn" data-mode="carousel" onclick="setMode('carousel')">
+              <span data-i18n="modeCarousel">🔄 Карусель</span>
+              <small data-i18n="modeCarouselSub">Настраивается в «Экранах»</small>
             </button>
             <button class="mode-btn" data-mode="news_moex" onclick="setMode('news_moex')">
               <span data-i18n="modeNewsChart">📈 Новости + Биржа</span>
               <small data-i18n="modeNewsChartSub">График и выжимки RSS</small>
             </button>
-            <button class="mode-btn" data-mode="carousel" onclick="setMode('carousel')">
-              <span data-i18n="modeCarousel">🔄 Карусель</span>
-              <small data-i18n="modeCarouselSub">Все экраны по кругу</small>
-            </button>
             <button class="mode-btn" data-mode="board" onclick="setMode('board')">
               <span data-i18n="modeBoard">📊 Сводка 2×2</span>
-              <small data-i18n="modeBoardSub">4 индекса на экране</small>
+              <small data-i18n="modeBoardSub">4 тикера одновременно</small>
             </button>
             <button class="mode-btn" data-mode="pet" onclick="setMode('pet')">
               <span data-i18n="modePet">🐂 Тамагочи</span>
-              <small data-i18n="modePetSub">Бык и Медведь живьём</small>
-            </button>
-            <button class="mode-btn" data-mode="pause" onclick="setMode('pause')" style="grid-column: 1 / -1">
-              <span data-i18n="modePause">⏸ Пауза</span>
-              <small data-i18n="modePauseSub">Удерживать текущий кадр</small>
+              <small data-i18n="modePetSub">Живой Бык / Медведь</small>
             </button>
           </div>
         </section>
 
         <section class="card">
-          <h2><span data-i18n="cardAlert">Отправить сообщение на экран кубика</span></h2>
+          <h2><span>⚡ Мгновенный показ (временно, без смены конфига)</span><span class="sub">0 записей во флеш</span></h2>
+          <div class="instant-strip">
+            <button class="green" onclick="trigger('show_weather')">⛏ Погода</button>
+            <button class="primary" onclick="trigger('show_radar')">🌬 Радар</button>
+            <button class="primary" onclick="trigger('show_chart')">📈 График</button>
+            <button class="primary" onclick="trigger('show_news')">📰 Новость</button>
+            <button onclick="trigger('show_board')">📊 Сводка 2×2</button>
+            <button onclick="trigger('show_pet')">🐂 Питомец</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2><span>🌗 Расписание яркости и состояние</span><span class="sub" id="moexPill">—</span></h2>
           <div class="form-grid">
             <div>
-              <label for="alertTitle" data-i18n="lblAlertTitle">Заголовок</label>
-              <input id="alertTitle" placeholder="Перерыв / Встреча!">
+              <label for="nightStart">Начало ночного режима (час)</label>
+              <input type="number" id="nightStart" min="0" max="23" value="0" oninput="markDirty()">
             </div>
             <div>
-              <label for="alertColor" data-i18n="lblAlertColor">Цвет акцента</label>
-              <select id="alertColor">
-                <option value="blue" data-i18n="colBlue">Синий</option>
-                <option value="green" data-i18n="colGreen">Зелёный</option>
-                <option value="amber" data-i18n="colAmber">Янтарный</option>
-                <option value="red" data-i18n="colRed">Красный</option>
-              </select>
+              <label for="nightEnd">Конец ночного режима (час)</label>
+              <input type="number" id="nightEnd" min="0" max="23" value="8" oninput="markDirty()">
+            </div>
+            <div>
+              <label for="dayBrt">Дневная яркость (%)</label>
+              <input type="number" id="dayBrt" min="5" max="100" value="80" oninput="markDirty()">
+            </div>
+            <div>
+              <label for="nightBrt">Ночная яркость (%)</label>
+              <input type="number" id="nightBrt" min="5" max="100" value="18" oninput="markDirty()">
             </div>
           </div>
-          <label for="alertBody" data-i18n="lblAlertBody" style="margin-top:10px">Текст сообщения</label>
-          <textarea id="alertBody" placeholder="Появится мгновенно на 30 секунд без записи во флеш…"></textarea>
-          <div class="btn-row" style="margin-top:10px">
-            <button class="primary" data-i18n="btnSendAlert" onclick="sendAlert()">Показать на кубике</button>
+          <div class="chk-row">
+            <input type="checkbox" id="nightMode" onchange="markDirty()">
+            <label for="nightMode" style="margin:0;color:var(--text)">Включить автоматический ночной режим по расписанию</label>
           </div>
         </section>
       </div>
 
-      <!-- ВКЛАДКА 2: ПОГОДА, БИРЖИ, НОВОСТИ -->
-      <div class="tab-pane" id="pane-feeds">
+      <!-- 2. ЭКРАНЫ (SCREEN STUDIO) -->
+      <div class="pane" id="pane-screens">
         <section class="card">
-          <h2><span data-i18n="cardMarkets">Настройки погоды, бирж и новостей</span></h2>
+          <h2><span>🎛 Редактор карусели (перетащите карточки для порядка)</span><span class="sub">Drag &amp; Drop</span></h2>
+          <div class="carousel-list" id="carouselGrid"></div>
+          <div class="form-grid" style="margin-top:12px">
+            <div>
+              <label for="carouselStep">Длительность шага карусели (мин)</label>
+              <input type="number" id="carouselStep" min="1" max="60" value="4" oninput="markDirty()">
+              <div class="hint">Например, 3 мин -> полная смена 6 экранов за 18 минут. Анимации идут напрямую в RAM без износа флеша.</div>
+            </div>
+            <div>
+              <label for="newsDur">Удержание экрана новости (сек)</label>
+              <input type="number" id="newsDur" min="8" max="120" value="25" oninput="markDirty()">
+              <div class="hint">Новость плавно проявляется 1 раз и замирает для чтения на указанное время.</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2><span>💬 Быстрый баннер / Toast-оверлей</span><span class="sub">С предпросмотром поверх кадра</span></h2>
+          <p class="sub" style="margin:0 0 10px">Откройте шторку сообщений, чтобы наложить уведомление поверх текущего экрана или отправить полноэкранную карточку.</p>
+          <button class="primary" onclick="openMsgDrawer()">Открыть конструктор сообщения →</button>
+        </section>
+      </div>
+
+      <!-- 3. ИСТОЧНИКИ (FEEDS & MARKET) -->
+      <div class="pane" id="pane-sources">
+        <section class="card">
+          <h2>
+            <span>⛏ Погода и Windy-Радар (Open-Meteo + ESRI Topo)</span>
+            <button class="sm primary" onclick="testSource('weather')">🔍 Проверить источник</button>
+          </h2>
           <div class="form-grid">
             <div>
-              <label for="weatherCity" data-i18n="lblWeatherCity">Город для Minecraft-погоды и радара</label>
-              <input id="weatherCity" placeholder="Новосибирск / Москва / Tokyo">
+              <label for="weatherCity">Город (на любом языке)</label>
+              <input id="weatherCity" placeholder="Новосибирск / Moscow / Athens" oninput="markDirty()">
+              <div class="hint">Координаты, восход/закат и реальная карта рельефа подтягиваются автоматически.</div>
+            </div>
+          </div>
+          <div class="test-out" id="test-weather"></div>
+        </section>
+
+        <section class="card">
+          <h2>
+            <span>📈 Биржи, тикеры и алерты</span>
+            <button class="sm primary" onclick="testSource('market')">🔍 Проверить источник</button>
+          </h2>
+          <div class="form-grid">
+            <div>
+              <label for="tickerSel">Основной тикер (График и Тамагочи)</label>
+              <select id="tickerSel" onchange="markDirty()"></select>
             </div>
             <div>
-              <label for="tickerSel" data-i18n="lblTicker">Биржа и тикер для графика</label>
-              <select id="tickerSel"></select>
-            </div>
-            <div>
-              <label for="boardPreset" data-i18n="lblBoard">Регион «Сводки 2×2»</label>
-              <select id="boardPreset">
+              <label for="boardPreset">Регион «Сводки 2×2»</label>
+              <select id="boardPreset" onchange="markDirty()">
                 <option value="moex">Russia (MOEX)</option>
                 <option value="china">China / HK (SSE / HKEX)</option>
                 <option value="us">USA (S&amp;P 500, NASDAQ, NVDA, AAPL)</option>
@@ -368,8 +548,29 @@ HTML_PAGE = r"""<!doctype html>
               </select>
             </div>
             <div>
-              <label for="newsLang" data-i18n="lblNewsLang">Язык новостей</label>
-              <select id="newsLang">
+              <label for="alertThr">Порог срочного алерта (%/ч)</label>
+              <input type="number" id="alertThr" min="0.2" max="20" step="0.1" value="1.5" oninput="markDirty()">
+              <div class="hint">При скорости движения выше 1.5%/ч кубик сразу покажет предупреждение на 25 с (не чаще раза в 30 мин).</div>
+            </div>
+            <div style="display:flex;align-items:center">
+              <div class="chk-row" style="margin:0">
+                <input type="checkbox" id="alertEnabled" onchange="markDirty()">
+                <label for="alertEnabled" style="margin:0;color:var(--text)">Включить срочные биржевые алерты</label>
+              </div>
+            </div>
+          </div>
+          <div class="test-out" id="test-market"></div>
+        </section>
+
+        <section class="card">
+          <h2>
+            <span>📰 Новости и умные фильтры</span>
+            <button class="sm primary" onclick="testSource('news')">🔍 Проверить источник</button>
+          </h2>
+          <div class="form-grid">
+            <div>
+              <label for="newsLang">Язык и лента новостей</label>
+              <select id="newsLang" onchange="markDirty()">
                 <option value="ru">Русский (Коммерсантъ, Ведомости, Лента)</option>
                 <option value="zh">中文 (新浪财经, 新浪国际, 华尔街见闻)</option>
                 <option value="en">English (CNBC, MarketWatch)</option>
@@ -377,295 +578,219 @@ HTML_PAGE = r"""<!doctype html>
               </select>
             </div>
             <div>
-              <label for="newsInt" data-i18n="lblNewsInt">Интервал новостей (мин)</label>
-              <input type="number" id="newsInt" min="1" max="180" value="15">
+              <label for="newsInt">Интервал автопоказа новостей (мин)</label>
+              <input type="number" id="newsInt" min="1" max="180" value="15" oninput="markDirty()">
             </div>
             <div>
-              <label for="newsDur" data-i18n="lblNewsDur">Показ новости (сек)</label>
-              <input type="number" id="newsDur" min="8" max="120" value="25">
+              <label for="newsInc">Показывать темы (через запятую)</label>
+              <input id="newsInc" placeholder="ЦБ, ставка, нефть, BTC, NVDA" oninput="markDirty()">
             </div>
             <div>
-              <label for="carouselStep" data-i18n="lblCarouselStep">Шаг карусели (мин)</label>
-              <input type="number" id="carouselStep" min="1" max="60" value="4">
-            </div>
-            <div>
-              <label for="alertThr" data-i18n="lblAlertThr">Порог биржевого алерта (%/ч)</label>
-              <input type="number" id="alertThr" min="0.2" max="20" step="0.1" value="1.5">
-            </div>
-            <div>
-              <label for="newsInc" data-i18n="lblNewsInc">Фильтр новостей (включить слова)</label>
-              <input id="newsInc" placeholder="ЦБ, ставка, нефть, BTC, NVDA">
-            </div>
-            <div>
-              <label for="newsExc" data-i18n="lblNewsExc">Исключить слова</label>
-              <input id="newsExc" placeholder="спорт, шоу">
+              <label for="newsExc">Стоп-слова (исключить)</label>
+              <input id="newsExc" placeholder="спорт, шоу, кино" oninput="markDirty()">
             </div>
           </div>
-          <div class="checkbox-line" style="margin-top:10px">
-            <input type="checkbox" id="alertEnabled">
-            <label for="alertEnabled" data-i18n="lblAlertEnabled" style="margin:0;color:var(--text)">Срочные биржевые алерты при резком движении цены</label>
+          <div class="chip-row">
+            <span class="sub" style="align-self:center">Пресеты фильтров:</span>
+            <span class="chip" onclick="applyNewsPreset('ЦБ, ставка, инфляция, ВВП, рубль', '')">Макро</span>
+            <span class="chip" onclick="applyNewsPreset('биржа, акции, нефть, золото, BTC, S&P', '')">Рынки</span>
+            <span class="chip" onclick="applyNewsPreset('AI, ИИ, NVDA, Apple, чипы, OpenAI', '')">Tech &amp; AI</span>
+            <span class="chip" onclick="applyNewsPreset('', 'политика, выборы, спорт, шоу')">Без политики</span>
+            <span class="chip" onclick="applyNewsPreset('', '')">Сбросить</span>
           </div>
-          <div class="btn-row" style="margin-top:14px">
-            <button class="primary" data-i18n="btnSave" onclick="saveSettings()">Сохранить настройки</button>
-          </div>
+          <div class="test-out" id="test-news"></div>
         </section>
       </div>
 
-      <!-- ВКЛАДКА 3: ТАМАГОЧИ -->
-      <div class="tab-pane" id="pane-pet">
+      <!-- 4. ТАМАГОЧИ (PET LAB) -->
+      <div class="pane" id="pane-pet">
         <section class="card">
           <h2>
             <span id="petTitle">МОЭКСИК • LV 1</span>
-            <span class="pet-badge" id="petMood">—</span>
+            <span class="ver-tag" id="petMood">—</span>
           </h2>
-          <div class="form-grid" style="margin-bottom:8px">
+          <div class="form-grid">
             <div>
               <div class="stat">
-                <div class="stat-top"><span data-i18n="statHunger">Сытость</span><span id="pHunger">0%</span></div>
+                <div class="stat-top"><span>Сытость</span><span id="pHunger">0%</span></div>
                 <div class="bar"><span id="bHunger" style="background:var(--amber);width:0%"></span></div>
               </div>
               <div class="stat">
-                <div class="stat-top"><span data-i18n="statHappy">Настроение</span><span id="pHappy">0%</span></div>
+                <div class="stat-top"><span>Настроение</span><span id="pHappy">0%</span></div>
                 <div class="bar"><span id="bHappy" style="background:var(--pink);width:0%"></span></div>
               </div>
             </div>
             <div>
               <div class="stat">
-                <div class="stat-top"><span data-i18n="statEnergy">Энергия</span><span id="pEnergy">0%</span></div>
+                <div class="stat-top"><span>Энергия</span><span id="pEnergy">0%</span></div>
                 <div class="bar"><span id="bEnergy" style="background:var(--accent);width:0%"></span></div>
               </div>
               <div class="stat">
-                <div class="stat-top"><span data-i18n="statXp">Опыт (XP)</span><span id="pXp">0 / 100</span></div>
+                <div class="stat-top"><span>Опыт (XP)</span><span id="pXp">0 / 100</span></div>
                 <div class="bar"><span id="bXp" style="background:var(--green);width:0%"></span></div>
               </div>
             </div>
           </div>
-          <div class="perks">
-            <span class="perk" id="perkGlasses" data-i18n="perkGlasses">LV 2 • Очки</span>
-            <span class="perk" id="perkChain" data-i18n="perkChain">LV 3 • Золотая цепь</span>
-            <span class="perk" id="perkCrown" data-i18n="perkCrown">LV 5 • Корона</span>
+
+          <div class="wardrobe">
+            <div class="slot-item" id="perkGlasses"><div class="ico">🕶️</div><div class="nm">Очки трейдера</div><div class="lv">Уровень 2</div></div>
+            <div class="slot-item" id="perkChain"><div class="ico">⛓️</div><div class="nm">Золотая цепь</div><div class="lv">Уровень 3</div></div>
+            <div class="slot-item" id="perkCrown"><div class="ico">👑</div><div class="nm">Корона рынка</div><div class="lv">Уровень 5</div></div>
           </div>
-          <div class="quick-grid" style="grid-template-columns: repeat(4, 1fr)">
-            <button class="amber" data-i18n="btnFeed" onclick="petAction('feed')">Покормить</button>
-            <button class="green" data-i18n="btnPlay" onclick="petAction('play')">Поиграть</button>
-            <button class="pink" data-i18n="btnPet" onclick="petAction('pet')">Погладить</button>
-            <button id="sleepBtn" onclick="petAction('sleep')">Спать</button>
+
+          <div class="instant-strip" style="margin-bottom:12px">
+            <button class="amber" onclick="petAction('feed')">☕ Покормить</button>
+            <button class="green" onclick="petAction('play')">🕯 Поиграть</button>
+            <button class="pink" onclick="petAction('pet')">❤️ Погладить</button>
+            <button id="sleepBtn" onclick="petAction('sleep')">💤 Спать</button>
           </div>
-          <div class="form-grid" style="margin-top:12px">
+
+          <div class="form-grid">
             <div>
-              <label for="petChar" data-i18n="lblPetChar">Персонаж</label>
+              <label for="petChar">Персонаж (авто-реакция на рынок)</label>
               <select id="petChar" onchange="updatePetStyle()">
-                <option value="auto" data-i18n="optCharAuto">Авто (Бык на + / Медведь на −)</option>
-                <option value="bull" data-i18n="optCharBull">Всегда Бык</option>
-                <option value="bear" data-i18n="optCharBear">Всегда Медведь</option>
+                <option value="auto">Авто (Бык на + / Медведь на −)</option>
+                <option value="bull">Всегда Бык</option>
+                <option value="bear">Всегда Медведь</option>
               </select>
             </div>
             <div>
-              <label for="petSpd" data-i18n="lblPetSpd">Скорость анимации</label>
+              <label for="petSpd">Скорость анимации</label>
               <select id="petSpd" onchange="updatePetStyle()">
-                <option value="fast" data-i18n="optSpdFast">Быстро</option>
-                <option value="normal" data-i18n="optSpdNormal">Средне</option>
-                <option value="slow" data-i18n="optSpdSlow">Медленно</option>
+                <option value="fast">Быстро</option>
+                <option value="normal">Средне</option>
+                <option value="slow">Медленно</option>
               </select>
             </div>
           </div>
         </section>
+
+        <section class="card">
+          <h2><span>📜 Журнал событий питомца</span><span class="sub">Реакции и уход</span></h2>
+          <div class="logs" id="petLogs" style="max-height:140px">Пока нет событий — покормите или погладьте питомца!</div>
+        </section>
       </div>
 
-      <!-- ВКЛАДКА 4: КУБИК, ТЕЛЕМЕТРИЯ И ЛОГИ -->
-      <div class="tab-pane" id="pane-system">
+      <!-- 5. УСТРОЙСТВО И ЛОГ -->
+      <div class="pane" id="pane-device">
         <section class="card">
-          <h2><span data-i18n="cardTelemetry">Телеметрия и подключение кубика</span></h2>
-          <div class="sys-stats">
-            <div class="sys-box"><div class="k">RAM (Heap)</div><div class="v" id="sysHeap">—</div></div>
-            <div class="sys-box"><div class="k">LittleFS Free</div><div class="v" id="sysFlash">—</div></div>
-            <div class="sys-box"><div class="k">Wi-Fi RSSI</div><div class="v" id="sysRssi">—</div></div>
-            <div class="sys-box"><div class="k">Кадров в RAM</div><div class="v" id="sysFrames">0</div></div>
+          <h2><span>📡 Телеметрия ESP8266 и подключение</span><span class="sub" id="transportLabel">—</span></h2>
+          <div class="tele-grid">
+            <div class="tele-box"><div class="k">RAM Free Heap</div><div class="v" id="sysHeap">—</div></div>
+            <div class="tele-box"><div class="k">LittleFS Free</div><div class="v" id="sysFlash">—</div></div>
+            <div class="tele-box"><div class="k">Wi-Fi RSSI</div><div class="v" id="sysRssi">—</div></div>
+            <div class="tele-box"><div class="k">Кадров в RAM</div><div class="v" id="sysFrames">0</div></div>
           </div>
           <div class="form-grid">
             <div>
-              <label for="deviceUrl" data-i18n="lblDeviceUrl">IP-адрес кубика SmallTV</label>
-              <input id="deviceUrl" placeholder="http://192.168.0.126">
+              <label for="deviceUrl">IP-адрес кубика SmallTV</label>
+              <input id="deviceUrl" placeholder="http://192.168.0.126" oninput="markDirty()">
             </div>
             <div>
-              <label for="firmwareType" data-i18n="lblFirmwareType">Тип прошивки</label>
-              <select id="firmwareType">
+              <label for="firmwareType">Прошивка устройства</label>
+              <select id="firmwareType" onchange="markDirty()">
                 <option value="open">GeekMagic Open Firmware (TCP Turbo + RGB565)</option>
                 <option value="stock">Stock Ultra-V9.0.54</option>
               </select>
             </div>
             <div>
-              <label for="apiToken" data-i18n="lblApiToken">API-токен (Open Firmware)</label>
-              <input id="apiToken" placeholder="your_secure_token_here">
+              <label for="apiToken">Bearer API-токен</label>
+              <input id="apiToken" placeholder="your_secure_token_here" oninput="markDirty()">
             </div>
-            <div>
-              <label for="nightBrt" data-i18n="lblNightBrt">Ночная яркость (%)</label>
-              <input type="number" id="nightBrt" min="5" max="100" value="18">
+            <div style="display:flex;align-items:flex-end">
+              <button style="width:100%" onclick="trigger('cleanup_flash')">🧹 Очистить старые GIF из флеша</button>
             </div>
-          </div>
-          <div class="btn-row" style="margin-top:14px">
-            <button class="primary" data-i18n="btnSave" onclick="saveSettings()">Сохранить настройки</button>
-            <button data-i18n="btnCleanFlash" onclick="trigger('cleanup_flash')">🧹 Очистить старые GIF из флеша</button>
           </div>
         </section>
 
         <section class="card">
-          <h2><span data-i18n="cardLogs">Журнал работы</span><span class="sub-note" id="lastUpdate">—</span></h2>
+          <h2><span>🖥 Фильтруемый журнал</span><span class="sub" id="lastUpdate">—</span></h2>
+          <div class="log-controls">
+            <button class="sm active" data-lvl="ALL" onclick="setLogLevel('ALL')">ALL</button>
+            <button class="sm" data-lvl="INFO" onclick="setLogLevel('INFO')">INFO</button>
+            <button class="sm" data-lvl="WARNING" onclick="setLogLevel('WARNING')">WARN</button>
+            <button class="sm" data-lvl="ERROR" onclick="setLogLevel('ERROR')">ERR</button>
+            <input id="logSearch" placeholder="Поиск по логу…" oninput="renderLogs()">
+            <button class="sm" onclick="copyLogs()">📋 Копировать</button>
+            <button class="sm" onclick="downloadLogs()">⬇ .log</button>
+          </div>
           <div class="logs" id="logs"></div>
         </section>
       </div>
+    </main>
+  </div>
+</div>
+
+<!-- ПЛАВАЮЩАЯ ПАНЕЛЬ НЕСОХРАНЁННЫХ ИЗМЕНЕНИЙ -->
+<div class="unsaved-bar" id="unsavedBar">
+  <span style="font-size:12.5px;font-weight:600;color:#fde68a">● Есть несохранённые изменения</span>
+  <button class="dirty-glow sm" onclick="saveSettings()">Сохранить</button>
+  <button class="sm" onclick="discardChanges()">Сбросить</button>
+</div>
+
+<!-- ВЫДВИЖНАЯ ШТОРКА ОТПРАВКИ СООБЩЕНИЯ С ЖИВЫМ ПРЕВЬЮ -->
+<div class="drawer-backdrop" id="msgDrawer" onclick="if(event.target===this)closeMsgDrawer()">
+  <div class="drawer">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <h2 style="margin:0;font-size:15px">💬 Сообщение на кубик</h2>
+      <button class="sm" onclick="closeMsgDrawer()">✕</button>
     </div>
+    <div class="drawer-preview"><img id="alertPreviewImg" src="/api/preview" alt="Banner Preview"></div>
+    <div class="chk-row" style="margin:0">
+      <input type="checkbox" id="alertOverlayChk" checked onchange="refreshAlertPreview()">
+      <label for="alertOverlayChk" style="margin:0;color:var(--text)">Поверх текущего кадра (Toast Overlay)</label>
+    </div>
+    <div>
+      <label for="alertTitle">Заголовок</label>
+      <input id="alertTitle" placeholder="Перерыв / Встреча!" oninput="scheduleAlertPreview()">
+    </div>
+    <div>
+      <label for="alertColor">Цвет акцента</label>
+      <select id="alertColor" onchange="refreshAlertPreview()">
+        <option value="blue">Синий (Info)</option>
+        <option value="green">Зелёный (OK)</option>
+        <option value="amber">Янтарный (Внимание)</option>
+        <option value="red">Красный (Срочно)</option>
+      </select>
+    </div>
+    <div>
+      <label for="alertBody">Текст сообщения</label>
+      <textarea id="alertBody" placeholder="Появится мгновенно на 30 с без записи во флеш…" oninput="scheduleAlertPreview()"></textarea>
+    </div>
+    <button class="primary" style="padding:10px" onclick="sendAlert()">🚀 Отправить на экран кубика</button>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
 <script>
-const I18N = {
-  ru: {
-    brandTitle: 'SmallTV-Ultra • Центр управления',
-    online: 'Кубик онлайн', offline: 'Нет связи',
-    tabOverview: 'Режимы и Экран', tabFeeds: 'Погода, Биржи, Новости', tabPet: 'Тамагочи', tabSystem: 'Кубик и Журнал',
-    cardScreen: 'Экран кубика', btnWeatherNow: '⛏ Погода MC', btnRadarNow: '📡 Радар', btnChartNow: '📈 График',
-    btnNewsNow: '📰 Новость', btnBoardNow: '📊 Сводка 2×2', btnPetNow: '🐂 Питомец',
-    cardBrightness: 'Яркость экрана', lblNightMode: 'Ночной режим (00:00–08:00)', lblAutostart: 'Автозапуск с Windows (в трей)',
-    cardMode: 'Активный режим работы',
-    modeWeather: '⛏ Погода Minecraft', modeWeatherSub: '6 биомов, свет, хотбар',
-    modeRadar: '📡 Радар осадков', modeRadarSub: 'Карта города и фронты',
-    modeNewsChart: '📈 Новости + Биржа', modeNewsChartSub: 'График и выжимки RSS',
-    modeCarousel: '🔄 Карусель', modeCarouselSub: 'Все экраны по кругу',
-    modeBoard: '📊 Сводка 2×2', modeBoardSub: '4 индекса на экране',
-    modePet: '🐂 Тамагочи', modePetSub: 'Бык и Медведь живьём',
-    modePause: '⏸ Пауза', modePauseSub: 'Удерживать текущий кадр',
-    cardAlert: 'Отправить сообщение на экран кубика', lblAlertTitle: 'Заголовок', lblAlertColor: 'Цвет акцента',
-    colBlue: 'Синий', colGreen: 'Зелёный', colAmber: 'Янтарный', colRed: 'Красный',
-    lblAlertBody: 'Текст сообщения', btnSendAlert: 'Показать на кубике',
-    cardMarkets: 'Настройки погоды, бирж и новостей', lblWeatherCity: 'Город для Minecraft-погоды и радара',
-    lblTicker: 'Биржа и тикер для графика', lblBoard: 'Регион «Сводки 2×2»',
-    lblNewsLang: 'Язык новостей', lblNewsInt: 'Интервал новостей (мин)', lblNewsDur: 'Показ новости (сек)',
-    lblCarouselStep: 'Шаг карусели (мин)', lblAlertThr: 'Порог биржевого алерта (%/ч)',
-    lblNewsInc: 'Фильтр новостей (включить слова)', lblNewsExc: 'Исключить слова',
-    lblAlertEnabled: 'Срочные биржевые алерты при резком движении цены', btnSave: 'Сохранить настройки',
-    statHunger: 'Сытость', statHappy: 'Настроение', statEnergy: 'Энергия', statXp: 'Опыт (XP)',
-    perkGlasses: 'LV 2 • Очки', perkChain: 'LV 3 • Золотая цепь', perkCrown: 'LV 5 • Корона',
-    btnFeed: 'Покормить', btnPlay: 'Поиграть', btnPet: 'Погладить', btnSleep: 'Спать', btnWake: 'Разбудить',
-    lblPetChar: 'Персонаж', optCharAuto: 'Авто (Бык на + / Медведь на −)', optCharBull: 'Всегда Бык', optCharBear: 'Всегда Медведь',
-    lblPetSpd: 'Скорость анимации', optSpdFast: 'Быстро', optSpdNormal: 'Средне', optSpdSlow: 'Медленно',
-    cardTelemetry: 'Телеметрия и подключение кубика', lblDeviceUrl: 'IP-адрес кубика SmallTV',
-    lblFirmwareType: 'Тип прошивки', lblApiToken: 'API-токен (Open Firmware)', lblNightBrt: 'Ночная яркость (%)',
-    btnCleanFlash: '🧹 Очистить старые GIF из флеша', cardLogs: 'Журнал работы',
-    savedToast: 'Настройки сохранены', modeToast: 'Режим переключён', petStyleToast: 'Стиль питомца обновлён',
-    brtOk: 'Яркость применена', enterText: 'Введите текст сообщения',
-  },
-  en: {
-    brandTitle: 'SmallTV-Ultra • Control Center',
-    online: 'Cube Online', offline: 'Offline',
-    tabOverview: 'Modes & Screen', tabFeeds: 'Weather, Markets, News', tabPet: 'Tamagotchi', tabSystem: 'Device & Logs',
-    cardScreen: 'Cube Screen', btnWeatherNow: '⛏ MC Weather', btnRadarNow: '📡 Radar', btnChartNow: '📈 Chart',
-    btnNewsNow: '📰 News', btnBoardNow: '📊 2×2 Board', btnPetNow: '🐂 Pet',
-    cardBrightness: 'Screen Brightness', lblNightMode: 'Night mode (00:00–08:00)', lblAutostart: 'Start with Windows (tray)',
-    cardMode: 'Active Display Mode',
-    modeWeather: '⛏ Minecraft Weather', modeWeatherSub: '6 biomes, daylight & HUD',
-    modeRadar: '📡 Precip Radar', modeRadarSub: 'Live city map & fronts',
-    modeNewsChart: '📈 News + Chart', modeNewsChartSub: 'Live market & RSS',
-    modeCarousel: '🔄 Carousel', modeCarouselSub: 'Rotate all screens',
-    modeBoard: '📊 2×2 Board', modeBoardSub: '4 tickers overview',
-    modePet: '🐂 Tamagotchi', modePetSub: 'Live Bull & Bear',
-    modePause: '⏸ Pause', modePauseSub: 'Hold current frame',
-    cardAlert: 'Send Custom Alert to Cube', lblAlertTitle: 'Title', lblAlertColor: 'Accent Color',
-    colBlue: 'Blue', colGreen: 'Green', colAmber: 'Amber', colRed: 'Red',
-    lblAlertBody: 'Message', btnSendAlert: 'Show on Cube',
-    cardMarkets: 'Weather, Markets & News Settings', lblWeatherCity: 'Minecraft Weather & Radar City',
-    lblTicker: 'Exchange & Ticker', lblBoard: '2×2 Board Region',
-    lblNewsLang: 'News Language', lblNewsInt: 'News Interval (min)', lblNewsDur: 'News Hold (sec)',
-    lblCarouselStep: 'Carousel Step (min)', lblAlertThr: 'Alert Threshold (%/h)',
-    lblNewsInc: 'Include Keywords', lblNewsExc: 'Exclude Keywords',
-    lblAlertEnabled: 'Urgent alerts on sharp price moves', btnSave: 'Save Settings',
-    statHunger: 'Hunger', statHappy: 'Mood', statEnergy: 'Energy', statXp: 'XP',
-    perkGlasses: 'LV 2 • Shades', perkChain: 'LV 3 • Gold Chain', perkCrown: 'LV 5 • Crown',
-    btnFeed: 'Feed', btnPlay: 'Play', btnPet: 'Pet', btnSleep: 'Sleep', btnWake: 'Wake Up',
-    lblPetChar: 'Character', optCharAuto: 'Auto (Bull + / Bear −)', optCharBull: 'Always Bull', optCharBear: 'Always Bear',
-    lblPetSpd: 'Animation Speed', optSpdFast: 'Fast', optSpdNormal: 'Normal', optSpdSlow: 'Slow',
-    cardTelemetry: 'Cube Telemetry & Connection', lblDeviceUrl: 'SmallTV Device URL',
-    lblFirmwareType: 'Firmware Type', lblApiToken: 'API Token (Open Firmware)', lblNightBrt: 'Night Brightness (%)',
-    btnCleanFlash: '🧹 Clean Legacy GIFs from Flash', cardLogs: 'Activity Log',
-    savedToast: 'Settings saved', modeToast: 'Mode switched', petStyleToast: 'Pet style updated',
-    brtOk: 'Brightness updated', enterText: 'Enter a message first',
-  },
-  zh: {
-    brandTitle: 'SmallTV-Ultra • 控制中心',
-    online: '设备在线', offline: '连接断开',
-    tabOverview: '模式与屏幕', tabFeeds: '天气 / 股市 / 新闻', tabPet: '电子宠物', tabSystem: '设备与日志',
-    cardScreen: '实时屏幕预览', btnWeatherNow: '⛏ MC 天气', btnRadarNow: '📡 降水雷达', btnChartNow: '📈 实时行情',
-    btnNewsNow: '📰 财经快讯', btnBoardNow: '📊 2×2 看板', btnPetNow: '🐂 宠物',
-    cardBrightness: '屏幕亮度', lblNightMode: '夜间自动调暗 (00:00–08:00)', lblAutostart: '开机自启（最小化到托盘）',
-    cardMode: '运行模式',
-    modeWeather: '⛏ MC 像素天气', modeWeatherSub: '6种生态群系 + 日照条',
-    modeRadar: '📡 实景降水雷达', modeRadarSub: '城市地图 + 降雨云团',
-    modeNewsChart: '📈 新闻 + 行情', modeNewsChartSub: '走势与新闻轮播',
-    modeCarousel: '🔄 全景轮播', modeCarouselSub: '自动循环全部画面',
-    modeBoard: '📊 2×2 看板', modeBoardSub: '四宫格全球指数',
-    modePet: '🐂 牛熊宠物', modePetSub: '实时互动电子宠物',
-    modePause: '⏸ 暂停', modePauseSub: '保持当前画面',
-    cardAlert: '发送自定义消息到屏幕', lblAlertTitle: '标题', lblAlertColor: '强调色',
-    colBlue: '蓝色', colGreen: '绿色', colAmber: '琥珀色', colRed: '红色',
-    lblAlertBody: '消息内容', btnSendAlert: '立即投屏',
-    cardMarkets: '天气、股市与新闻设置', lblWeatherCity: 'MC 天气与雷达城市',
-    lblTicker: '交易所与标的', lblBoard: '2×2 看板市场',
-    lblNewsLang: '新闻语言', lblNewsInt: '新闻间隔 (分钟)', lblNewsDur: '新闻停留 (秒)',
-    lblCarouselStep: '轮播间隔 (分钟)', lblAlertThr: '异动预警阈值 (%/时)',
-    lblNewsInc: '包含关键词', lblNewsExc: '排除关键词',
-    lblAlertEnabled: '开启行情急涨急跌弹窗预警', btnSave: '保存设置',
-    statHunger: '饱食度', statHappy: '心情', statEnergy: '精力', statXp: '经验 (XP)',
-    perkGlasses: 'LV 2 • 墨镜', perkChain: 'LV 3 • 金链', perkCrown: 'LV 5 • 皇冠',
-    btnFeed: '喂食', btnPlay: '玩耍', btnPet: '抚摸', btnSleep: '睡觉', btnWake: '叫醒',
-    lblPetChar: '角色', optCharAuto: '自动（涨=牛 / 跌=熊）', optCharBull: '始终显示牛', optCharBear: '始终显示熊',
-    lblPetSpd: '动画速度', optSpdFast: '快', optSpdNormal: '中', optSpdSlow: '慢',
-    cardTelemetry: '设备状态与连接设置', lblDeviceUrl: 'SmallTV 设备地址',
-    lblFirmwareType: '固件类型', lblApiToken: 'API 令牌', lblNightBrt: '夜间亮度 (%)',
-    btnCleanFlash: '🧹 清理闪存旧 GIF', cardLogs: '运行日志',
-    savedToast: '设置已保存', modeToast: '模式已切换', petStyleToast: '宠物外观已更新',
-    brtOk: '亮度已应用', enterText: '请输入消息内容',
-  }
+const SLIDE_META = {
+  weather: { title: '⛏ Погода MC', sub: '6 биомов' },
+  radar:   { title: '🌬 Радар Windy', sub: 'Карта + ветер' },
+  chart:   { title: '📈 График', sub: 'Тикер' },
+  board:   { title: '📊 Сводка 2×2', sub: '4 индекса' },
+  pet:     { title: '🐂 Тамагочи', sub: 'Бык / Медведь' },
+  news:    { title: '📰 Новости', sub: 'Лента RSS' }
 };
 
 let uiLang = 'ru';
 let lastPreviewVersion = -1;
 let settingsHydrated = false;
-
-function t(k) { return (I18N[uiLang] && I18N[uiLang][k]) || I18N.ru[k] || k; }
-
-function switchTab(name) {
-  document.querySelectorAll('#mainTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
-}
-
-function applyUiLang(lang) {
-  uiLang = I18N[lang] ? lang : 'ru';
-  document.documentElement.lang = uiLang;
-  document.title = t('brandTitle');
-  document.querySelectorAll('[data-i18n]').forEach(el => {
-    const key = el.getAttribute('data-i18n');
-    if (key) el.textContent = t(key);
-  });
-  document.querySelectorAll('#langSwitch button').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.lang === uiLang);
-  });
-}
-
-async function setUiLang(lang) {
-  applyUiLang(lang);
-  await postJson('/api/settings', {ui_lang: lang});
-  toast(t('savedToast'));
-  refresh();
-}
+let isDirty = false;
+let lastStatus = null;
+let rawLogs = [];
+let logLevel = 'ALL';
+let carouselOrder = ['weather', 'radar', 'chart', 'board', 'pet', 'news'];
+let carouselDisabled = new Set();
+let dragSrcKind = null;
+let alertPreviewTimer = null;
 
 function toast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(window._tt);
-  window._tt = setTimeout(() => el.classList.remove('show'), 2100);
+  window._tt = setTimeout(() => el.classList.remove('show'), 2200);
 }
 
 async function postJson(url, body) {
@@ -677,9 +802,66 @@ async function postJson(url, body) {
   return res.json();
 }
 
+function markDirty() {
+  isDirty = true;
+  document.getElementById('unsavedBar').classList.add('show');
+}
+
+function clearDirty() {
+  isDirty = false;
+  document.getElementById('unsavedBar').classList.remove('show');
+}
+
+function discardChanges() {
+  clearDirty();
+  settingsHydrated = false;
+  refresh();
+  toast('Изменения отменены');
+}
+
+function switchTab(name) {
+  if (isDirty && !confirm('Есть несохранённые изменения. Перейти на другую вкладку? (Они останутся в форме до сохранения)')) {
+    return;
+  }
+  document.querySelectorAll('#mainTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+  if (name === 'screens') renderCarouselGrid();
+}
+
+function setUiLang(lang) {
+  uiLang = lang;
+  document.querySelectorAll('#langSwitch button').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+  postJson('/api/settings', {ui_lang: lang}).then(() => { toast('Язык обновлён'); refresh(); });
+}
+
+function toggleInspector() {
+  const layer = document.getElementById('inspectorLayer');
+  const on = layer.classList.toggle('on');
+  document.getElementById('inspectorBtn').classList.toggle('active', on);
+}
+
+function downloadSnapshot() {
+  window.location.href = '/api/snapshot';
+}
+
+function forceRefreshActive() {
+  if (!lastStatus) return;
+  const k = lastStatus.active_kind;
+  const map = {weather:'show_weather', radar:'show_radar', chart:'show_chart', board:'show_board', pet:'show_pet', news:'show_news'};
+  trigger(map[k] || 'show_weather');
+}
+
+async function togglePauseAir() {
+  if (!lastStatus) return;
+  const isPaused = lastStatus.settings.mode === 'pause';
+  const target = isPaused ? (window._prevMode || 'weather') : 'pause';
+  if (!isPaused) window._prevMode = lastStatus.settings.mode;
+  await setMode(target);
+}
+
 async function setMode(mode) {
   await postJson('/api/settings', {mode});
-  toast(t('modeToast'));
+  toast('Режим переключён');
   setTimeout(refresh, 150);
 }
 
@@ -696,23 +878,60 @@ async function petAction(action) {
 }
 
 async function updatePetStyle() {
-  const pet_character = document.getElementById('petChar').value;
-  const pet_speed = document.getElementById('petSpd').value;
-  await postJson('/api/settings', {pet_character, pet_speed});
-  toast(t('petStyleToast'));
+  await postJson('/api/settings', {
+    pet_character: document.getElementById('petChar').value,
+    pet_speed: document.getElementById('petSpd').value
+  });
+  toast('Стиль питомца обновлён');
 }
 
 async function applyBrightness() {
   const brightness = parseInt(document.getElementById('brtRange').value, 10);
-  const night_mode = document.getElementById('nightMode').checked;
-  await postJson('/api/brightness', {brightness, night_mode});
-  toast(`${t('brtOk')} (${brightness}%)`);
+  await postJson('/api/brightness', {brightness});
+  toast(`Яркость: ${brightness}%`);
+}
+
+async function setBrtPreset(preset) {
+  if (preset === 'auto') {
+    const cur = !document.getElementById('nightMode').checked;
+    document.getElementById('nightMode').checked = cur;
+    await postJson('/api/settings', {night_mode: cur});
+    toast(cur ? 'Авто-яркость включена' : 'Авто-яркость выключена');
+  } else if (preset === 'day') {
+    const v = parseInt(document.getElementById('dayBrt').value || '85', 10);
+    document.getElementById('brtRange').value = v;
+    document.getElementById('brtVal').textContent = v + '%';
+    await postJson('/api/brightness', {brightness: v, night_mode: false});
+    toast(`Дневная яркость (${v}%)`);
+  } else if (preset === 'night') {
+    const v = parseInt(document.getElementById('nightBrt').value || '18', 10);
+    document.getElementById('brtRange').value = v;
+    document.getElementById('brtVal').textContent = v + '%';
+    await postJson('/api/brightness', {brightness: v});
+    toast(`Ночная яркость (${v}%)`);
+  }
+  refresh();
 }
 
 async function toggleAutostart() {
-  const autostart = document.getElementById('autostartChk').checked;
-  await postJson('/api/settings', {autostart});
-  toast(t('savedToast'));
+  await postJson('/api/settings', {autostart: document.getElementById('autostartChk').checked});
+  toast('Автозапуск обновлён');
+}
+
+function applyNewsPreset(inc, exc) {
+  document.getElementById('newsInc').value = inc;
+  document.getElementById('newsExc').value = exc;
+  markDirty();
+  toast('Пресет фильтров применён (нажмите Сохранить)');
+}
+
+async function testSource(src) {
+  const box = document.getElementById('test-' + src);
+  box.className = 'test-out show';
+  box.textContent = 'Проверка источника…';
+  const r = await postJson('/api/test_source', {source: src});
+  box.className = 'test-out show ' + (r.ok ? 'ok' : 'err');
+  box.textContent = `${r.ok ? '✓ OK' : '✕ ERR'} (${r.ms} мс) — ${r.detail}`;
 }
 
 async function saveSettings() {
@@ -727,27 +946,155 @@ async function saveSettings() {
     news_interval_min: parseInt(document.getElementById('newsInt').value, 10),
     news_display_sec: parseInt(document.getElementById('newsDur').value, 10),
     carousel_step_min: parseInt(document.getElementById('carouselStep').value, 10),
+    carousel_order: carouselOrder,
+    carousel_disabled: Array.from(carouselDisabled),
+    night_start_hour: parseInt(document.getElementById('nightStart').value, 10),
+    night_end_hour: parseInt(document.getElementById('nightEnd').value, 10),
+    day_brightness: parseInt(document.getElementById('dayBrt').value, 10),
     night_brightness: parseInt(document.getElementById('nightBrt').value, 10),
+    night_mode: document.getElementById('nightMode').checked,
     alert_threshold_pct: parseFloat(document.getElementById('alertThr').value),
     alert_enabled: document.getElementById('alertEnabled').checked,
     news_include: document.getElementById('newsInc').value,
     news_exclude: document.getElementById('newsExc').value,
-    night_mode: document.getElementById('nightMode').checked,
-    day_brightness: parseInt(document.getElementById('brtRange').value, 10),
   };
   await postJson('/api/settings', payload);
-  toast(t('savedToast'));
+  clearDirty();
+  toast('Настройки сохранены');
   setTimeout(refresh, 200);
 }
 
+/* ---------- SCREEN STUDIO: DRAG-AND-DROP CAROUSEL ---------- */
+function renderCarouselGrid() {
+  const grid = document.getElementById('carouselGrid');
+  if (!grid) return;
+  const v = lastPreviewVersion;
+  grid.innerHTML = '';
+  carouselOrder.forEach((kind, idx) => {
+    const meta = SLIDE_META[kind] || {title: kind, sub: ''};
+    const isOff = carouselDisabled.has(kind);
+    const card = document.createElement('div');
+    card.className = 'slide-card' + (isOff ? ' off' : '');
+    card.draggable = true;
+    card.dataset.kind = kind;
+    card.ondragstart = () => { dragSrcKind = kind; card.classList.add('dragging'); };
+    card.ondragend = () => { card.classList.remove('dragging'); };
+    card.ondragover = (e) => { e.preventDefault(); };
+    card.ondrop = (e) => {
+      e.preventDefault();
+      if (!dragSrcKind || dragSrcKind === kind) return;
+      const from = carouselOrder.indexOf(dragSrcKind);
+      const to = carouselOrder.indexOf(kind);
+      if (from < 0 || to < 0) return;
+      carouselOrder.splice(from, 1);
+      carouselOrder.splice(to, 0, dragSrcKind);
+      markDirty();
+      renderCarouselGrid();
+    };
+    card.innerHTML = `
+      <div class="slide-head">
+        <span>${idx + 1}. ${meta.title}</span>
+        <input type="checkbox" style="width:auto" ${isOff ? '' : 'checked'} onchange="toggleSlide('${kind}', this.checked)">
+      </div>
+      <div class="slide-thumb"><img src="/api/preview/${kind}?v=${v}" alt="${kind}"></div>
+      <div class="slide-actions">
+        <button onclick="moveSlide('${kind}', -1)">◀</button>
+        <button onclick="moveSlide('${kind}', 1)">▶</button>
+        <button class="primary" style="flex:1" onclick="trigger('show_${kind}')">Показать</button>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+function toggleSlide(kind, enabled) {
+  if (enabled) carouselDisabled.delete(kind); else carouselDisabled.add(kind);
+  markDirty();
+  renderCarouselGrid();
+}
+
+function moveSlide(kind, dir) {
+  const i = carouselOrder.indexOf(kind);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= carouselOrder.length) return;
+  [carouselOrder[i], carouselOrder[j]] = [carouselOrder[j], carouselOrder[i]];
+  markDirty();
+  renderCarouselGrid();
+}
+
+/* ---------- SLIDE-OVER MESSAGE DRAWER ---------- */
+function openMsgDrawer() {
+  document.getElementById('msgDrawer').classList.add('open');
+  refreshAlertPreview();
+}
+function closeMsgDrawer() {
+  document.getElementById('msgDrawer').classList.remove('open');
+}
+function scheduleAlertPreview() {
+  clearTimeout(alertPreviewTimer);
+  alertPreviewTimer = setTimeout(refreshAlertPreview, 250);
+}
+async function refreshAlertPreview() {
+  try {
+    const res = await fetch('/api/alert_preview', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        title: document.getElementById('alertTitle').value.trim(),
+        body: document.getElementById('alertBody').value.trim(),
+        color: document.getElementById('alertColor').value,
+        overlay: document.getElementById('alertOverlayChk').checked
+      })
+    });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const img = document.getElementById('alertPreviewImg');
+    if (img._objUrl) URL.revokeObjectURL(img._objUrl);
+    img._objUrl = url;
+    img.src = url;
+  } catch (e) {}
+}
 async function sendAlert() {
   const title = document.getElementById('alertTitle').value.trim();
   const body = document.getElementById('alertBody').value.trim();
   const color = document.getElementById('alertColor').value;
-  if (!title && !body) { toast(t('enterText')); return; }
-  const r = await postJson('/api/alert', {title, body, color});
-  toast(r.message || 'OK');
+  const overlay = document.getElementById('alertOverlayChk').checked;
+  if (!title && !body) { toast('Введите заголовок или текст'); return; }
+  const r = await postJson('/api/alert', {title, body, color, overlay});
+  toast(r.message || 'Отправлено на кубик');
+  closeMsgDrawer();
   setTimeout(refresh, 250);
+}
+
+/* ---------- LOGS FILTERING & EXPORT ---------- */
+function setLogLevel(lvl) {
+  logLevel = lvl;
+  document.querySelectorAll('.log-controls [data-lvl]').forEach(b => b.classList.toggle('active', b.dataset.lvl === lvl));
+  renderLogs();
+}
+function renderLogs() {
+  const q = (document.getElementById('logSearch').value || '').toLowerCase();
+  const filtered = rawLogs.filter(line => {
+    if (logLevel !== 'ALL' && !line.includes('[' + logLevel + ']')) return false;
+    if (q && !line.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById('logs').innerHTML = filtered.map(line => {
+    const esc = line.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+    const cls = line.includes('[ERROR]') ? 'log-err' : (line.includes('[WARNING]') ? 'log-warn' : 'log-info');
+    return `<div class="${cls}">${esc}</div>`;
+  }).join('');
+}
+function copyLogs() {
+  navigator.clipboard?.writeText(rawLogs.join('\n'));
+  toast('Лог скопирован в буфер');
+}
+function downloadLogs() {
+  const blob = new Blob([rawLogs.join('\n')], {type: 'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'smalltv-studio.log';
+  a.click();
 }
 
 function hydrateSelect(presets, current) {
@@ -766,9 +1113,11 @@ async function refresh() {
   try {
     const res = await fetch('/api/status');
     const s = await res.json();
+    lastStatus = s;
 
     if (!settingsHydrated) {
-      applyUiLang(s.settings.ui_lang || 'ru');
+      uiLang = s.settings.ui_lang || 'ru';
+      document.querySelectorAll('#langSwitch button').forEach(b => b.classList.toggle('active', b.dataset.lang === uiLang));
       hydrateSelect(s.presets, s.settings.ticker);
       document.getElementById('tickerSel').value = s.settings.ticker;
       document.getElementById('boardPreset').value = s.settings.board_preset || 'moex';
@@ -776,7 +1125,10 @@ async function refresh() {
       document.getElementById('newsInt').value = s.settings.news_interval_min;
       document.getElementById('newsDur').value = s.settings.news_display_sec;
       document.getElementById('carouselStep').value = s.settings.carousel_step_min || 4;
-      document.getElementById('nightBrt').value = s.settings.night_brightness;
+      document.getElementById('nightStart').value = s.settings.night_start_hour ?? 0;
+      document.getElementById('nightEnd').value = s.settings.night_end_hour ?? 8;
+      document.getElementById('dayBrt').value = s.settings.day_brightness ?? 80;
+      document.getElementById('nightBrt').value = s.settings.night_brightness ?? 18;
       document.getElementById('alertThr').value = s.settings.alert_threshold_pct ?? 1.5;
       document.getElementById('alertEnabled').checked = s.settings.alert_enabled !== false;
       document.getElementById('deviceUrl').value = s.settings.device_url || s.device_url;
@@ -791,49 +1143,48 @@ async function refresh() {
       document.getElementById('brtVal').textContent = s.settings.brightness + '%';
       document.getElementById('petChar').value = s.settings.pet_character || 'auto';
       document.getElementById('petSpd').value = s.settings.pet_speed || 'fast';
+      if (Array.isArray(s.settings.carousel_order)) carouselOrder = [...s.settings.carousel_order];
+      carouselDisabled = new Set(s.settings.carousel_disabled || []);
       settingsHydrated = true;
-    } else {
-      hydrateSelect(s.presets, s.settings.ticker);
     }
 
     const sp = s.space || {};
-    const upStr = sp.uptime_sec != null ? ` • Uptime ${Math.floor(sp.uptime_sec / 60)}m ${sp.uptime_sec % 60}s` : '';
-    document.getElementById('subtitle').textContent = `${s.device_url}${upStr} • 0 Flash Writes`;
+    const upM = sp.uptime_sec != null ? `${Math.floor(sp.uptime_sec / 3600)}h ${Math.floor((sp.uptime_sec % 3600) / 60)}m` : '—';
+    const hostShort = (s.device_url || '').replace(/^https?:\/\//, '');
+    document.getElementById('headerTele').textContent = `${hostShort} · ${upM} · 0 Flash Writes`;
 
     const devDot = document.getElementById('devDot');
     devDot.className = 'dot ' + (s.online ? 'ok' : 'err');
-    document.getElementById('devStatus').textContent = s.online ? t('online') : t('offline');
+    document.getElementById('devStatus').textContent = s.online ? 'Онлайн' : 'Офлайн';
+    document.getElementById('statusPill').title =
+      `Транспорт: ${s.transport} | RSSI: ${sp.rssi ?? '—'} dBm | Heap: ${sp.free_heap ? (sp.free_heap/1024).toFixed(1)+' KB' : '—'}`;
 
-    const tp = document.getElementById('transportPill');
-    if (s.transport === 'tcp_turbo') {
-      tp.textContent = '⚡ TCP Turbo • 0 Flash';
-      tp.className = 'pill turbo';
-    } else if (s.transport === 'http_rgb565') {
-      tp.textContent = '⚡ RAM RGB565 • 0 Flash';
-      tp.className = 'pill turbo';
-    } else if (s.transport === 'stock_http') {
-      tp.textContent = 'Stock HTTP';
-      tp.className = 'pill';
-    } else {
-      tp.textContent = 'Idle / Offline';
-      tp.className = 'pill';
-    }
+    const airBtn = document.getElementById('airToggleBtn');
+    const paused = s.settings.mode === 'pause';
+    airBtn.textContent = paused ? '▶ В эфир' : '⏸ Пауза';
+    airBtn.className = paused ? 'green' : '';
+
+    document.getElementById('brtAutoBtn').classList.toggle('active', !!s.settings.night_mode);
+    document.getElementById('inspectorInfo').textContent =
+      `240×240 RGB565 · ${s.transport} · ${s.active_kind} · #${s.frames_streamed}`;
+
+    document.getElementById('tlKind').textContent = `Эфир: ${s.preview_label || '—'}`;
+    const rem = s.timeline_rem_sec || 0;
+    document.getElementById('tlCountdown').textContent = rem > 0 ? `${Math.floor(rem/60)}:${String(rem%60).padStart(2,'0')}` : 'LIVE';
+    document.getElementById('tlProgress').style.width = (rem > 0 ? s.timeline_pct : 100) + '%';
 
     document.getElementById('sysHeap').textContent = sp.free_heap != null ? `${(sp.free_heap / 1024).toFixed(1)} KB` : '—';
     document.getElementById('sysFlash').textContent = sp.free != null ? `${Math.round(sp.free / 1024)} KB` : '—';
     document.getElementById('sysRssi').textContent = sp.rssi != null ? `${sp.rssi} dBm` : '—';
     document.getElementById('sysFrames').textContent = String(s.frames_streamed || 0);
+    document.getElementById('transportLabel').textContent = s.transport === 'tcp_turbo' ? '⚡ TCP Turbo (:8765)' : s.transport;
 
     const mkt = s.market || s.imoex;
     const mp = document.getElementById('moexPill');
     if (mkt && mkt.last != null) {
       const sg = mkt.pct >= 0 ? '+' : '';
-      const mTitle = mkt.title || s.settings.ticker_title || s.settings.ticker;
-      mp.textContent = `${mTitle}: ${mkt.last.toFixed(1)} (${sg}${mkt.pct.toFixed(2)}%)`;
+      mp.textContent = `${mkt.title || s.settings.ticker_title}: ${mkt.last.toFixed(1)} (${sg}${mkt.pct.toFixed(2)}%)`;
       mp.style.color = mkt.pct >= 0 ? '#4ade80' : '#f87171';
-    } else {
-      mp.textContent = `${s.settings.ticker_title || s.settings.ticker}: —`;
-      mp.style.color = '';
     }
 
     document.querySelectorAll('[data-mode]').forEach(btn => {
@@ -852,23 +1203,29 @@ async function refresh() {
     document.getElementById('bEnergy').style.width = p.energy + '%';
     document.getElementById('pXp').textContent = `${p.xp} / ${p.xp_next}`;
     document.getElementById('bXp').style.width = Math.min(100, Math.round(p.xp / Math.max(1, p.xp_next) * 100)) + '%';
-    document.getElementById('sleepBtn').textContent = p.sleeping ? t('btnWake') : t('btnSleep');
+    document.getElementById('sleepBtn').textContent = p.sleeping ? '☀ Разбудить' : '💤 Спать';
 
     const acc = new Set(p.accessories || []);
     document.getElementById('perkGlasses').classList.toggle('unlocked', acc.has('glasses'));
     document.getElementById('perkChain').classList.toggle('unlocked', acc.has('chain'));
     document.getElementById('perkCrown').classList.toggle('unlocked', acc.has('crown'));
 
+    if (s.pet_logs && s.pet_logs.length) {
+      document.getElementById('petLogs').innerHTML = s.pet_logs
+        .map(l => `<div>${l.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`).join('');
+    }
+
     document.getElementById('previewLabel').textContent = s.preview_label || '—';
-    document.getElementById('previewMeta').textContent = s.preview_meta || '—';
     if (s.preview_version !== lastPreviewVersion) {
       lastPreviewVersion = s.preview_version;
       document.getElementById('previewImg').src = '/api/preview?v=' + s.preview_version;
+      if (document.getElementById('pane-screens').classList.contains('active')) {
+        renderCarouselGrid();
+      }
     }
 
-    document.getElementById('logs').innerHTML = (s.logs || [])
-      .map(line => line.replace(/&/g,'&amp;').replace(/</g,'&lt;'))
-      .join('<br>');
+    rawLogs = s.logs || [];
+    renderLogs();
     document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString('ru-RU');
   } catch (e) {}
 }
@@ -892,6 +1249,16 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_binary(self, raw: bytes, mime: str, filename: str | None = None) -> None:
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            if filename:
+                self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.end_headers()
             self.wfile.write(raw)
 
@@ -921,12 +1288,19 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
 
             if path == "/api/preview":
                 raw, mime = controller.get_preview()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", mime)
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(raw)
+                self._send_binary(raw, mime)
+                return
+
+            if path.startswith("/api/preview/"):
+                kind = path.split("/api/preview/", 1)[1].strip("/")
+                raw, mime = controller.get_preview_by_kind(kind)
+                self._send_binary(raw, mime)
+                return
+
+            if path == "/api/snapshot":
+                raw, mime = controller.get_preview()
+                ext = "gif" if mime == "image/gif" else "jpg"
+                self._send_binary(raw, mime, filename=f"smalltv-snapshot.{ext}")
                 return
 
             self._send_json({"error": "Not found"}, status=404)
@@ -936,8 +1310,7 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
             data = self._read_json()
 
             if path == "/api/window/show":
-                ok = controller.request_show_window()
-                self._send_json({"ok": ok})
+                self._send_json({"ok": controller.request_show_window()})
                 return
 
             if path == "/api/settings":
@@ -946,14 +1319,17 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
                 return
 
             if path == "/api/action":
-                action = str(data.get("action", ""))
-                msg = controller.enqueue_action(action)
+                msg = controller.enqueue_action(str(data.get("action", "")))
                 self._send_json({"ok": True, "message": msg})
                 return
 
+            if path == "/api/test_source":
+                res = controller.test_source(str(data.get("source", "")))
+                self._send_json(res)
+                return
+
             if path == "/api/pet":
-                action = str(data.get("action", ""))
-                snap = controller.pet_interact(action)
+                snap = controller.pet_interact(str(data.get("action", "")))
                 self._send_json({"ok": True, "pet": snap, "message": snap.get("mood_label", "OK")})
                 return
 
@@ -965,11 +1341,21 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
                 self._send_json({"ok": ok})
                 return
 
+            if path == "/api/alert_preview":
+                title = str(data.get("title", ""))[:60]
+                body = str(data.get("body", ""))[:180]
+                color = str(data.get("color", "blue"))
+                overlay = bool(data.get("overlay", True))
+                raw = controller.render_alert_preview_bytes(title, body, color, overlay=overlay)
+                self._send_binary(raw, "image/jpeg")
+                return
+
             if path == "/api/alert":
                 title = str(data.get("title", ""))[:60]
                 body = str(data.get("body", ""))[:180]
                 color = str(data.get("color", "blue"))
-                msg = controller.enqueue_alert(title, body, color)
+                overlay = bool(data.get("overlay", False))
+                msg = controller.enqueue_alert(title, body, color, overlay=overlay)
                 self._send_json({"ok": True, "message": msg})
                 return
 
@@ -982,5 +1368,5 @@ def start_web_server(controller, host: str = config.WEB_HOST, port: int = config
     actual_port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, name="WebControlServer", daemon=True)
     thread.start()
-    logger.info("Веб-пульт v2.0 запущен: http://%s:%d", host, actual_port)
+    logger.info("SmallTV-Ultra Studio v3.0 запущен: http://%s:%d", host, actual_port)
     return server

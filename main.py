@@ -19,6 +19,7 @@ from news import fetch_next_news, mock_news_item
 from paths import app_dir
 from pet import MarketPet
 from renderer import (
+    composite_toast_overlay,
     render_alert_jpg,
     render_board_jpg,
     render_moex_jpg,
@@ -103,6 +104,9 @@ class AppController:
         self._last_alert_at: float = 0.0
         self._cleaned_old_gifs: bool = False
         self._window_show_cb = None
+        self._pet_logs: deque[str] = deque(maxlen=25)
+        self._step_started_at: float = time.monotonic()
+        self._step_total_sec: float = 240.0
 
         self._stream_thread: threading.Thread | None = None
 
@@ -158,6 +162,31 @@ class AppController:
         data = render_alert_jpg("SmallTV-Ultra", tr(ui_lang, "lbl_waiting"), "blue", ui_lang=ui_lang)
         return data, "image/jpeg"
 
+    def get_preview_by_kind(self, kind: str) -> tuple[bytes, str]:
+        with self._state_lock:
+            sc = self._scenes.get(kind)
+            if sc is not None:
+                return sc.preview_bytes, sc.preview_mime
+        ui_lang = str(self.settings.get("ui_lang", "ru"))
+        data = render_alert_jpg(kind.upper(), tr(ui_lang, "lbl_waiting"), "blue", ui_lang=ui_lang)
+        return data, "image/jpeg"
+
+    def render_alert_preview_bytes(self, title: str, body: str, color: str = "blue", overlay: bool = True) -> bytes:
+        ui_lang = str(self.settings.get("ui_lang", "ru"))
+        if overlay:
+            with self._state_lock:
+                act = self._active_scene
+            if act is not None and act.frames:
+                return composite_toast_overlay(act.frames[0], title, body, color, ui_lang=ui_lang)
+        return render_alert_jpg(title, body, color, ui_lang=ui_lang)
+
+    def _active_carousel_steps(self) -> list[str]:
+        s = self.settings.get_all()
+        order = s.get("carousel_order") or ["weather", "radar", "chart", "board", "pet", "news"]
+        disabled = set(s.get("carousel_disabled") or [])
+        steps = [k for k in order if k not in disabled]
+        return steps or ["weather", "radar"]
+
     # -------------------- Settings & Instant UI Actions --------------------
 
     def _target_kind_for_mode(self, mode: str) -> str | None:
@@ -172,7 +201,7 @@ class AppController:
         if mode == "news_moex":
             return "chart"
         if mode == "carousel":
-            steps = ("weather", "radar", "chart", "board", "pet", "news")
+            steps = self._active_carousel_steps()
             return steps[self._carousel_idx % len(steps)]
         return None
 
@@ -276,9 +305,9 @@ class AppController:
         self._data_wakeup.set()
         return tr(ui_lang, tr_key).format(ticker=ticker_title, city=city)
 
-    def enqueue_alert(self, title: str, body: str, color: str) -> str:
+    def enqueue_alert(self, title: str, body: str, color: str, overlay: bool = False) -> str:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
-        jpg_bytes = render_alert_jpg(title, body, color, ui_lang=ui_lang)
+        jpg_bytes = self.render_alert_preview_bytes(title, body, color, overlay=overlay)
         scene = build_prepared_scene(
             kind="alert",
             media_bytes=jpg_bytes,
@@ -290,10 +319,60 @@ class AppController:
         self._activate_scene(scene, hold_sec=30)
         return tr(ui_lang, "act_alert")
 
+    def test_source(self, source: str) -> dict:
+        """Живая проверка источника данных из вкладки «Источники» с замером времени отклика."""
+        s = self.settings.get_all()
+        ui_lang = str(s.get("ui_lang", "ru"))
+        t0 = time.perf_counter()
+        try:
+            if source == "weather":
+                city = str(s.get("weather_city", config.DEFAULT_WEATHER_CITY)).strip() or config.DEFAULT_WEATHER_CITY
+                w = fetch_weather(city, ui_lang=ui_lang)
+                ms = int((time.perf_counter() - t0) * 1000)
+                if not w:
+                    return {"ok": False, "ms": ms, "detail": f"Город «{city}» не найден"}
+                return {
+                    "ok": True,
+                    "ms": ms,
+                    "detail": f"{w.city}: {w.temp_c:+.1f}°C ({w.condition_text}), ветер {w.wind_ms:.1f} м/с, AQI {w.aqi or '—'}, день {w.sunrise}–{w.sunset}",
+                }
+            if source == "market":
+                ch = fetch_moex_chart(
+                    s["ticker"], s["ticker_title"], s["ticker_type"],
+                    source=s.get("ticker_source"), exchange=s.get("ticker_exchange"),
+                )
+                ms = int((time.perf_counter() - t0) * 1000)
+                if not ch:
+                    return {"ok": False, "ms": ms, "detail": f"Нет котировок для {s['ticker']}"}
+                self._record_market(ch)
+                return {
+                    "ok": True,
+                    "ms": ms,
+                    "detail": f"{ch.title} ({ch.exchange}): {ch.last_price:.2f} ({ch.change_pct:+.2f}%), точек: {len(ch.points)}",
+                }
+            if source == "news":
+                inc = str(s.get("news_include", ""))
+                exc = str(s.get("news_exclude", ""))
+                item = fetch_next_news(mark_seen=False, lang=str(s.get("news_lang", "ru")), include_keywords=inc, exclude_keywords=exc)
+                ms = int((time.perf_counter() - t0) * 1000)
+                if not item:
+                    return {"ok": False, "ms": ms, "detail": "Нет новостей под текущие фильтры"}
+                return {
+                    "ok": True,
+                    "ms": ms,
+                    "detail": f"[{item.source}] {item.title[:68]}",
+                }
+            return {"ok": False, "ms": 0, "detail": "Неизвестный источник"}
+        except Exception as exc:
+            return {"ok": False, "ms": int((time.perf_counter() - t0) * 1000), "detail": str(exc)[:100]}
+
     def pet_interact(self, action: str) -> dict:
         ui_lang = str(self.settings.get("ui_lang", "ru"))
         snap = self.pet.apply_action(action)
         snap["mood_label"] = tr_mood(snap.get("mood", "neutral"), ui_lang)
+        ts = datetime.now().strftime("%H:%M:%S")
+        action_ru = {"feed": "Покормили (+XP)", "play": "Поиграли (+XP)", "pet": "Погладили (+XP)", "sleep": "Сон / Пробуждение"}.get(action, action)
+        self._pet_logs.appendleft(f"{ts} • {action_ru} -> LV {snap['level']} ({snap['mood_label']})")
         activate = self.settings.get("mode") in ("pet", "carousel") or (
             self._active_scene is not None and self._active_scene.kind == "pet"
         )
@@ -510,11 +589,19 @@ class AppController:
         pct = self._market_info["pct"] if self._market_info else None
         now = time.monotonic()
 
+        timeline_rem = 0
+        timeline_pct = 0
         if s["mode"] == "news_moex":
             rem = max(0, int(self._next_news_at - now))
+            total = max(1, int(s.get("news_interval_min", 15)) * 60)
+            timeline_rem = rem
+            timeline_pct = max(0, min(100, int((1.0 - rem / total) * 100)))
             next_txt = tr(ui_lang, "next_news").format(m=rem // 60, s=rem % 60)
         elif s["mode"] == "carousel":
             rem = max(0, int(self._next_carousel_at - now))
+            total = max(1.0, self._step_total_sec)
+            timeline_rem = rem
+            timeline_pct = max(0, min(100, int((1.0 - rem / total) * 100)))
             next_txt = tr(ui_lang, "next_carousel").format(m=rem // 60, s=rem % 60)
         else:
             next_txt = tr(ui_lang, "next_news_off")
@@ -525,6 +612,7 @@ class AppController:
             p_meta = act.meta if act else ""
             p_ver = self._preview_version
             active_kind = act.kind if act else "none"
+            cached_kinds = list(self._scenes.keys())
 
         pet_snap = self.pet.snapshot(moex_change_pct=pct, name=str(s.get("pet_name", config.PET_NAME)))
         pet_snap["mood_label"] = tr_mood(pet_snap.get("mood", "neutral"), ui_lang)
@@ -535,17 +623,21 @@ class AppController:
             "transport": self.client.transport_mode,
             "frames_streamed": self._frames_streamed,
             "active_kind": active_kind,
+            "cached_kinds": cached_kinds,
+            "timeline_pct": timeline_pct,
+            "timeline_rem_sec": timeline_rem,
             "space": self._space,
             "imoex": self._market_info,
             "market": self._market_info,
             "settings": s,
             "presets": config.TICKER_PRESETS,
             "pet": pet_snap,
+            "pet_logs": list(self._pet_logs),
             "preview_label": p_label,
             "preview_meta": p_meta,
             "preview_version": p_ver,
             "next_news_text": next_txt,
-            "logs": list(LOG_RING)[:30],
+            "logs": list(LOG_RING)[:40],
         }
 
     # -------------------- Thread 2: Real-Time RAM Display Streamer --------------------
@@ -822,46 +914,55 @@ class AppController:
 
                 elif mode == "carousel":
                     if now >= self._next_carousel_at:
-                        step = carousel_steps[self._carousel_idx % len(carousel_steps)]
+                        active_steps = self._active_carousel_steps()
+                        step = active_steps[self._carousel_idx % len(active_steps)]
                         self._carousel_idx += 1
                         step_sec = int(self.settings.get("carousel_step_min", 4)) * 60
+                        self._step_started_at = now
 
                         if step == "news":
                             hold_sec = int(self.settings.get("news_display_sec", 25))
                             sc = self.build_news_scene()
                             if sc:
                                 self._activate_scene(sc)
+                                self._step_total_sec = float(hold_sec)
                                 self._next_carousel_at = time.monotonic() + hold_sec
                             else:
+                                self._step_total_sec = 2.0
                                 self._next_carousel_at = time.monotonic() + 2
                         elif step == "weather":
                             sc = self.build_weather_scene() if (now - last_weather_at > 240 or "weather" not in self._scenes) else self._scenes["weather"]
                             if sc:
                                 last_weather_at = time.monotonic()
                                 self._activate_scene(sc)
+                            self._step_total_sec = float(step_sec)
                             self._next_carousel_at = time.monotonic() + step_sec
                         elif step == "radar":
                             sc = self.build_radar_scene() if (now - last_radar_at > 240 or "radar" not in self._scenes) else self._scenes["radar"]
                             if sc:
                                 last_radar_at = time.monotonic()
                                 self._activate_scene(sc)
+                            self._step_total_sec = float(step_sec)
                             self._next_carousel_at = time.monotonic() + step_sec
                         elif step == "chart":
                             sc = self.build_chart_scene() if (now - last_chart_at > 120 or "chart" not in self._scenes) else self._scenes["chart"]
                             if sc:
                                 last_chart_at = time.monotonic()
                                 self._activate_scene(sc)
+                            self._step_total_sec = float(step_sec)
                             self._next_carousel_at = time.monotonic() + step_sec
                         elif step == "board":
                             sc = self.build_board_scene() if (now - last_board_at > 120 or "board" not in self._scenes) else self._scenes["board"]
                             if sc:
                                 last_board_at = time.monotonic()
                                 self._activate_scene(sc)
+                            self._step_total_sec = float(step_sec)
                             self._next_carousel_at = time.monotonic() + step_sec
                         elif step == "pet":
                             sc = self.build_pet_scene(fetch_quote=(now - last_pet_at > 120))
                             last_pet_at = time.monotonic()
                             self._activate_scene(sc)
+                            self._step_total_sec = float(step_sec)
                             self._next_carousel_at = time.monotonic() + step_sec
 
                 elif mode == "board":

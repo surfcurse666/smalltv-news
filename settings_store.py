@@ -30,6 +30,8 @@ DEFAULTS: dict[str, Any] = {
     "news_interval_min": max(1, config.NEWS_INTERVAL_SEC // 60),
     "news_display_sec": config.NEWS_DISPLAY_SEC,
     "carousel_step_min": 4,                       # минут на каждый экран в режиме карусели
+    "carousel_order": ["weather", "radar", "chart", "board", "pet", "news"],
+    "carousel_disabled": [],
     "chart_refresh_sec": config.CHART_REFRESH_SEC,
     "news_include": "",                           # ключевые слова через запятую (включить)
     "news_exclude": "",                           # ключевые слова через запятую (скрыть)
@@ -191,6 +193,17 @@ class SettingsStore:
 
             if "pet_speed" in patch and patch["pet_speed"] in ("slow", "normal", "fast"):
                 self._data["pet_speed"] = patch["pet_speed"]
+
+            valid_slides = ("weather", "radar", "chart", "board", "pet", "news")
+            if "carousel_order" in patch and isinstance(patch["carousel_order"], list):
+                cleaned = [x for x in patch["carousel_order"] if x in valid_slides]
+                for x in valid_slides:
+                    if x not in cleaned:
+                        cleaned.append(x)
+                self._data["carousel_order"] = cleaned
+
+            if "carousel_disabled" in patch and isinstance(patch["carousel_disabled"], list):
+                self._data["carousel_disabled"] = [x for x in patch["carousel_disabled"] if x in valid_slides]
 
             self.save()
             return dict(self._data)
